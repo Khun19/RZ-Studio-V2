@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "838795498658",
+    "project_id": "warm-braid-467623-q0",
+    "storage_bucket": "warm-braid-467623-q0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:838795498658:android:b6d6ea44c52bfba0b9b3fb",
+        "android_client_info": {
+          "package_name": "com.aistudio.rzaisinging.kxpqzm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXItFq2FdIkqIIpHX6huPoRd3r-F8eVmA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

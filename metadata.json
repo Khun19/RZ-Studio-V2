@@ -1,0 +1,6 @@
+{
+  "name": "RZ AI Singing Studio",
+  "description": "Offline-first karaoke and AI singing studio with bilingual Burmese/English UI, low-latency recording, AI cover arrangement, vocal coaching, and local-only audio library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
