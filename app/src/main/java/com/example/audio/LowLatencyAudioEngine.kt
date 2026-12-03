@@ -439,6 +439,14 @@ class LowLatencyAudioEngine(
         captureJob = null
     }
 
+    suspend fun decodeCurrentBackingToWav(outputFile: File): File? = withContext(Dispatchers.IO) {
+        com.example.recording.BackingTrackMixdown(context).decodeBackingToWav(
+            outputFile = outputFile,
+            backingFile = currentBackingFile,
+            backingUri = currentBackingUri
+        )
+    }
+
     suspend fun mixBackingIntoRecording(vocalWavFile: File, backingOffsetMs: Long): Boolean =
         withContext(Dispatchers.IO) {
             com.example.recording.BackingTrackMixdown(context).mixIntoRecording(
