@@ -130,9 +130,11 @@ class BackingTrackMixdown(private val context: Context) {
             extractor.selectTrack(track)
             sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            codec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
-            codec.configure(format, null, null, 0)
-            codec.start()
+            val activeCodec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
+            decoder = activeCodec
+            activeCodec.configure(format, null, null, 0)
+            activeCodec.start()
+            decoderStarted = true
 
             val pcm = ByteArrayOutputStream()
             val info = MediaCodec.BufferInfo()
@@ -205,6 +207,8 @@ class BackingTrackMixdown(private val context: Context) {
             }
             Pcm(samples, sampleRate)
         } catch (error: Throwable) {
+            runCatching { if (decoderStarted) decoder?.stop() }
+            runCatching { decoder?.release() }
             runCatching { extractor.release() }
             throw error
         }
