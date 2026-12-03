@@ -130,3 +130,24 @@ class LrclibLyricsProvider(
         private const val MAX_DURATION_DIFFERENCE = 0.20
     }
 }
+
+
+/** UI-visible state for the import -> automatic lyrics discovery flow. */
+enum class LyricsLookupPhase {
+    IDLE,
+    SEARCHING,
+    FOUND_SYNCED,
+    FOUND_UNSYNCED,
+    NOT_FOUND,
+    ERROR
+}
+
+data class LyricsLookupState(
+    val phase: LyricsLookupPhase = LyricsLookupPhase.IDLE,
+    val searchedTitle: String? = null,
+    val matchedTitle: String? = null,
+    val matchedArtist: String? = null,
+    val provider: String? = null,
+    val fromCache: Boolean = false,
+    val detail: String? = null
+)

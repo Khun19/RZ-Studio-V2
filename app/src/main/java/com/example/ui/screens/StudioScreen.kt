@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.audio.AudioRouteType
 import com.example.lyrics.LyricViewMode
+import com.example.lyrics.LyricsLookupPhase
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
 import com.example.recording.RecordingLifecycleState
@@ -111,6 +112,7 @@ fun StudioScreen(
     val songTitle by viewModel.selectedSongTitle.collectAsStateWithLifecycle()
     val artist by viewModel.selectedArtist.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
+    val lyricsLookup by viewModel.lyricsLookupState.collectAsStateWithLifecycle()
     val lyricViewMode by viewModel.lyricViewMode.collectAsStateWithLifecycle()
     val lyricOffsetMs by viewModel.lyricOffsetMs.collectAsStateWithLifecycle()
     val lyricVerifyState by viewModel.lyricVerifyState.collectAsStateWithLifecycle()
@@ -518,6 +520,59 @@ fun StudioScreen(
                     }
                 }
 
+                when (lyricsLookup.phase) {
+                    LyricsLookupPhase.SEARCHING -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("lyrics_lookup_searching"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                if (isBurmese) "${lyricsLookup.searchedTitle ?: songTitle} အတွက် သီချင်းစာသား ရှာဖွေနေသည်..."
+                                else "Finding lyrics for ${lyricsLookup.searchedTitle ?: songTitle}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    LyricsLookupPhase.FOUND_SYNCED, LyricsLookupPhase.FOUND_UNSYNCED -> {
+                        Text(
+                            text = buildString {
+                                append(if (lyricsLookup.phase == LyricsLookupPhase.FOUND_SYNCED) {
+                                    if (isBurmese) "စာသားတွေ့ရှိပြီး • Timestamp ပါဝင်သည်" else "Lyrics found • timestamped"
+                                } else {
+                                    if (isBurmese) "စာသားတွေ့ရှိပြီး • Timing မအတည်ပြုရသေး" else "Lyrics found • timing not verified"
+                                })
+                                lyricsLookup.matchedArtist?.takeIf { it.isNotBlank() }?.let { append(" • ").append(it) }
+                                lyricsLookup.provider?.let { append(" • ").append(it) }
+                                if (lyricsLookup.fromCache) append(if (isBurmese) " • Cache" else " • cached")
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("lyrics_lookup_found"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LyricsLookupPhase.NOT_FOUND -> {
+                        Text(
+                            if (isBurmese) "အလိုအလျောက် စာသားမတွေ့ပါ။ LRC/TXT ကို ကိုယ်တိုင်ထည့်နိုင်ပါသည်။"
+                            else "No matching lyrics found. You can import an LRC/TXT file.",
+                            modifier = Modifier.fillMaxWidth().testTag("lyrics_lookup_not_found"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LyricsLookupPhase.ERROR -> {
+                        Text(
+                            if (isBurmese) "စာသားရှာဖွေရာတွင် ချိတ်ဆက်မှု သို့မဟုတ် ဖတ်ရှုမှု ပြဿနာရှိသည်။ LRC/TXT ကို ထည့်နိုင်ပါသည်။"
+                            else "Lyrics lookup failed. Check the connection or import an LRC/TXT file.",
+                            modifier = Modifier.fillMaxWidth().testTag("lyrics_lookup_error"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    LyricsLookupPhase.IDLE -> Unit
+                }
+
                 // Lyric Stage Box
                 Box(
                     modifier = Modifier
@@ -601,6 +656,14 @@ fun StudioScreen(
                                 )
                             }
                         }
+                    } else if (lyricsLookup.phase != LyricsLookupPhase.SEARCHING) {
+                        Text(
+                            if (isBurmese) "သီချင်းစာသား မရှိသေးပါ" else "Lyrics will appear here when available",
+                            modifier = Modifier.testTag("lyrics_empty_state"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
 
