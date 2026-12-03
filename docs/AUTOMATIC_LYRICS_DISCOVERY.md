@@ -40,4 +40,5 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 - Plain lyrics are never labelled synced or verified.
 - Network errors and no-match results do not crash import or replace existing valid lyrics.
 - CI unit tests pass before APK artifact is considered buildable.
+- UI state transitions are observable: import immediately shows SEARCHING; a successful provider response replaces the empty state with actual parsed lyrics and FOUND_SYNCED or FOUND_UNSYNCED; no-result and errors show distinct fallback messages.
 - Physical device acceptance remains NOT_RUN until tested on the target Redmi device.
