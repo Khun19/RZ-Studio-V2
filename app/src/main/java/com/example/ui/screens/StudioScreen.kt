@@ -86,6 +86,7 @@ import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
 import com.example.recording.RecordingLifecycleState
+import com.example.recording.RecordingInputMode
 import com.example.recording.RecordingMode
 import com.example.ui.StudioViewModel
 import com.example.ui.components.ChromeGlassCard
@@ -120,6 +121,7 @@ fun StudioScreen(
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val sourceInfo by viewModel.sourceHardwareInfo.collectAsStateWithLifecycle()
     val recMode by viewModel.recordingMode.collectAsStateWithLifecycle()
+    val recInputMode by viewModel.recordingInputMode.collectAsStateWithLifecycle()
     val recState by viewModel.recordingState.collectAsStateWithLifecycle()
     val recElapsedMs by viewModel.recordingElapsedMs.collectAsStateWithLifecycle()
     val takeNumber by viewModel.currentTakeNumber.collectAsStateWithLifecycle()
@@ -666,6 +668,33 @@ fun StudioScreen(
                         )
                     }
                 }
+
+                Text(
+                    if (isBurmese) "မိုက်ခရိုဖုန်း အသံသွင်းပုံ" else "Microphone Recording Style",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RecordingInputMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = recInputMode == mode,
+                            onClick = { viewModel.setRecordingInputMode(mode) },
+                            enabled = recState != RecordingLifecycleState.RECORDING,
+                            label = { Text(if (isBurmese) mode.labelMy else mode.labelEn) }
+                        )
+                    }
+                }
+                Text(
+                    if (isBurmese) {
+                        if (recInputMode == RecordingInputMode.VOICE) "Device ပံ့ပိုးပါက Echo Cancellation နှင့် Noise Suppression ကို အသုံးပြုမည်။" else "မိုက်ခရိုဖုန်း၏ မူရင်းအသံကို ပိုမိုထိန်းသိမ်းမည်။"
+                    } else {
+                        if (recInputMode == RecordingInputMode.VOICE) "Uses Android voice input; echo/noise effects depend on device support." else "Uses the standard microphone input with fewer voice-processing effects."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 if (recMode == RecordingMode.PUNCH_IN) {
                     Column {

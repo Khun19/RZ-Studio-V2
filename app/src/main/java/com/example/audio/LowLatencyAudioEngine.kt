@@ -10,9 +10,12 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.util.Log
 import com.example.privacy.DeviceCapabilities
+import com.example.recording.RecordingInputMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -243,6 +246,11 @@ class LowLatencyAudioEngine(
         }.onFailure { Log.e(TAG, "playBacking failed", it) }
     }
 
+    fun setBackingVolumeDb(db: Float) {
+        val linear = Math.pow(10.0, db.coerceIn(-36f, 6f) / 20.0).toFloat().coerceIn(0f, 1f)
+        runCatching { mediaPlayer?.setVolume(linear, linear) }
+    }
+
     fun pauseBacking() {
         runCatching {
             if (mediaPlayer?.isPlaying == true) {
@@ -288,7 +296,11 @@ class LowLatencyAudioEngine(
      * (and optional AudioTrack loopback monitoring when wired headphones are active).
      */
     @SuppressLint("MissingPermission")
-    fun startCapture(outputWavFile: File, sampleRateHz: Int = capabilities.tier.preferredSampleRate) {
+    fun startCapture(
+        outputWavFile: File,
+        sampleRateHz: Int = capabilities.tier.preferredSampleRate,
+        inputMode: RecordingInputMode = RecordingInputMode.VOICE
+    ) {
         if (isCapturing) return
         isCapturing = true
 
@@ -300,13 +312,21 @@ class LowLatencyAudioEngine(
             val frameSamples = (minBuf / 2).coerceAtLeast(512)
 
             var audioRecord: AudioRecord? = null
+            var echoCanceler: AcousticEchoCanceler? = null
+            var noiseSuppressor: NoiseSuppressor? = null
             var monitorTrack: AudioTrack? = null
             var outStream: DataOutputStream? = null
             var totalPcmBytes = 0L
 
             try {
                 audioRecord = AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                    .setAudioSource(
+                        if (inputMode == RecordingInputMode.VOICE) {
+                            MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        } else {
+                            MediaRecorder.AudioSource.MIC
+                        }
+                    )
                     .setAudioFormat(
                         AudioFormat.Builder()
                             .setEncoding(audioFormat)
@@ -318,9 +338,25 @@ class LowLatencyAudioEngine(
                     .build()
 
                 if (audioRecord.state != AudioRecord.STATE_INITIALIZED) {
-                    Log.e(TAG, "AudioRecord failed to initialize")
+                    Log.e(TAG, "AudioRecord failed to initialize for $inputMode")
                     isCapturing = false
                     return@launch
+                }
+
+                // Platform/device effects only; they are optional and may be unavailable.
+                if (inputMode == RecordingInputMode.VOICE) {
+                    val sessionId = audioRecord.audioSessionId
+                    if (AcousticEchoCanceler.isAvailable()) {
+                        echoCanceler = runCatching {
+                            AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
+                    if (NoiseSuppressor.isAvailable()) {
+                        noiseSuppressor = runCatching {
+                            NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                        }.getOrNull()
+                    }
+                    Log.i(TAG, "Voice input effects: AEC=${echoCanceler?.enabled == true}, NS=${noiseSuppressor?.enabled == true}")
                 }
 
                 monitorTrack = runCatching {
@@ -374,6 +410,8 @@ class LowLatencyAudioEngine(
                 Log.e(TAG, "Audio capture error", e)
             } finally {
                 isCapturing = false
+                runCatching { echoCanceler?.release() }
+                runCatching { noiseSuppressor?.release() }
                 runCatching {
                     audioRecord?.stop()
                     audioRecord?.release()
