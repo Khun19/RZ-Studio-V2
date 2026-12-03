@@ -195,6 +195,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val latestRecordedWavFile: StateFlow<File?> = _latestRecordedWavFile.asStateFlow()
 
     private var activeDraftFile: File? = null
+    private var activeBackingOffsetMs: Long = 0L
     private var recordingTickerJob: Job? = null
 
     // AI Cover & Mix Tab State
@@ -609,6 +610,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         coachEngine.resetSessionAccumulators()
 
         val startPos = if (_recordingMode.value == RecordingMode.PUNCH_IN) _punchInRangeMs.value.first else 0L
+        activeBackingOffsetMs = startPos
         audioEngine.playBacking(startFromMs = startPos)
         audioEngine.startCapture(draftFile, capabilities.tier.preferredSampleRate, _recordingInputMode.value)
         callMonitor.startMonitoring()
@@ -643,6 +645,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (state != RecordingLifecycleState.PAUSED_BY_CALL && state != RecordingLifecycleState.PAUSED_BY_USER) return
         val nextFile = sessionManager.createDraftFile(_selectedSongTitle.value, _currentTakeNumber.value)
         activeDraftFile = nextFile
+        activeBackingOffsetMs = audioEngine.playbackPositionMs.value
         audioEngine.playBacking()
         audioEngine.startCapture(nextFile, capabilities.tier.preferredSampleRate, _recordingInputMode.value)
         callMonitor.startMonitoring()
@@ -664,8 +667,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val takeNum = _currentTakeNumber.value
 
         viewModelScope.launch {
+            audioEngine.stopCaptureAndJoin()
             if (draft != null && draft.exists()) {
-                // Save as Draft AND Source Take (strictly separated from Final Recordings)
+                // Keep the dry vocal source for AI processing and save a separate backing mix.
                 val sourceTakeFile = sessionManager.promoteDraftToSourceTake(draft, _selectedSongTitle.value)
                 _latestRecordedWavFile.value = sourceTakeFile
 
@@ -696,6 +700,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     drawableResName = _selectedCoverDrawableName.value
                 )
                 libraryRepo.saveTrack(takeTrack)
+
+                val backingMixFile = File(
+                    sessionManager.sourceTakesDir,
+                    sourceTakeFile.nameWithoutExtension + "_backing_mix.wav"
+                )
+                val mixed = runCatching {
+                    sourceTakeFile.copyTo(backingMixFile, overwrite = true)
+                    audioEngine.mixBackingIntoRecording(backingMixFile, activeBackingOffsetMs)
+                }.getOrDefault(false)
+                if (mixed) {
+                    libraryRepo.saveTrack(
+                        takeTrack.copy(
+                            id = "take_mix_${UUID.randomUUID()}",
+                            title = "${_selectedSongTitle.value} (Take #$takeNum • Backing Mix)",
+                            recordingType = "Vocal + Backing Mix",
+                            filePath = backingMixFile.absolutePath,
+                            fileSizeBytes = backingMixFile.length()
+                        )
+                    )
+                    _statusToast.value = "Vocal take and backing-mixed recording saved."
+                } else {
+                    backingMixFile.delete()
+                    _statusToast.value = "Vocal take saved; backing mixdown unavailable for this source."
+                }
             }
 
             // Record Vocal Coach Scorecard
