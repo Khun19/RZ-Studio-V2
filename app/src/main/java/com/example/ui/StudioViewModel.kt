@@ -52,6 +52,7 @@ import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricsSearchRequest
 import com.example.lyrics.LrclibLyricsProvider
 import com.example.lyrics.LyricsCache
+import com.example.lyrics.LyricsCorrectionStore
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
@@ -107,6 +108,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val storageHygiene = StorageHygieneManager(appContext)
     private val lyricsProvider = LrclibLyricsProvider()
     private val lyricsCache = LyricsCache(appContext)
+    private val lyricsCorrectionStore = LyricsCorrectionStore(appContext)
     private var lyricsLookupJob: Job? = null
     private var lyricsLookupGeneration = 0L
 
@@ -347,7 +349,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _selectedArtist.value = song.artist
         _selectedGenre.value = song.genre
         _selectedCoverDrawableName.value = song.coverDrawableName
-        _lyrics.value = song.lyrics
+        _lyrics.value = lyricsCorrectionStore.apply(song.title, song.artist, song.lyrics)
         _manualBpm.value = song.bpm
         _selectedKey.value = song.musicalKey
         audioEngine.setTargetPitchHz(song.rootFreqHz)
@@ -427,7 +429,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             runCatching { LyricFileParser.parse(content, metadata.third ?: 0L) }
                 .onSuccess { parsed ->
-                    _lyrics.value = parsed.lines
+                    _lyrics.value = lyricsCorrectionStore.apply(fallbackTitle, _selectedArtist.value, parsed.lines)
                     _lyricOffsetMs.value = 0L
                     _lyricVerifyState.value = AiOperationState.Idle
                     val sourceLabel = cached?.source ?: LyricsCache.SOURCE_LRCLIB
@@ -471,7 +473,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { LyricFileParser.parse(content, durationMs) }
             .onSuccess { parsed ->
                 invalidateLyricsLookup()
-                _lyrics.value = parsed.lines
+                _lyrics.value = lyricsCorrectionStore.apply(_selectedSongTitle.value, _selectedArtist.value, parsed.lines)
                 _lyricOffsetMs.value = 0L
                 _lyricVerifyState.value = AiOperationState.Idle
                 _statusToast.value = if (parsed.isTimestamped) {
@@ -492,11 +494,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Applies a user correction to one lyric line without claiming timing verification. */
     fun updateLyricLineText(index: Int, correctedText: String) {
         val cleanText = correctedText.trim()
-        if (cleanText.isBlank() || index !in _lyrics.value.indices) {
+        val currentLines = _lyrics.value
+        if (cleanText.isBlank() || index !in currentLines.indices) {
             _statusToast.value = "Enter valid lyric text before saving."
             return
         }
-        _lyrics.value = _lyrics.value.mapIndexed { lineIndex, line ->
+        val original = currentLines[index]
+        lyricsCorrectionStore.saveLine(
+            title = _selectedSongTitle.value,
+            artist = _selectedArtist.value,
+            startMs = original.startMs,
+            correctedText = cleanText
+        )
+        _lyrics.value = currentLines.mapIndexed { lineIndex, line ->
             if (lineIndex == index) {
                 line.copy(
                     text = cleanText,
@@ -505,7 +515,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 )
             } else line
         }
-        _statusToast.value = "Lyric line " + (index + 1) + " corrected. Timing was not changed."
+        _statusToast.value = "Lyric line " + (index + 1) + " corrected and saved on this device. Timing was not changed."
     }
 
     fun clearLyricsCache() {
