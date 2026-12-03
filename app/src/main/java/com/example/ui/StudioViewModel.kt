@@ -1017,26 +1017,64 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun runAiAutoMixAndMaster() {
         viewModelScope.launch {
-            val btAlign = -btManager.routeStatus.value.bluetoothLatencyMs
-            val updated = _mixSettings.value.copy(
-                vocalGainDb = 1.2f,
-                instrumentalGainDb = -2.5f,
-                timingAlignMs = btAlign,
-                peakCeilingDb = -1.0f,
-                autoMixApplied = true,
-                autoMasterApplied = true,
-                previewReady = true,
+            val vocalFile = _latestRecordedWavFile.value
+            if (vocalFile == null || !vocalFile.isFile) {
+                _statusToast.value = "Record a vocal take before using AUTO PRODUCE."
+                return@launch
+            }
+            _mixSettings.value = _mixSettings.value.copy(
+                autoMixApplied = false,
+                autoMasterApplied = false,
+                previewReady = false,
                 previewListened = false
             )
-            _mixSettings.value = updated
-            val file = aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = updated,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            )
-            currentPreviewWavFile = file
-            _statusToast.value = "Auto Mix & Mastering ready. Listen to Mandatory Preview before saving!"
+            _statusToast.value = "AUTO PRODUCE: analyzing vocal and backing audio..."
+            val stamp = System.currentTimeMillis()
+            val backingFile = File(appContext.cacheDir, "auto_production_backing_" + stamp + ".wav")
+            val outputFile = File(appContext.cacheDir, "studio_preview/auto_produce_" + stamp + ".wav")
+            try {
+                val decodedBacking = audioEngine.decodeCurrentBackingToWav(backingFile)
+                if (decodedBacking == null) {
+                    _statusToast.value = "AUTO PRODUCE stopped: backing source could not be decoded."
+                    return@launch
+                }
+                outputFile.parentFile?.mkdirs()
+                val result = withContext(Dispatchers.IO) {
+                    com.example.audio.AutoProductionMixRenderer.renderWavFiles(
+                        vocalFile = vocalFile,
+                        backingFile = decodedBacking,
+                        outputFile = outputFile,
+                        backingOffsetMs = activeBackingOffsetMs
+                    )
+                }
+                if (result == null || !outputFile.isFile || outputFile.length() <= 44L) {
+                    outputFile.delete()
+                    _statusToast.value = "AUTO PRODUCE failed: unsupported or invalid PCM WAV source."
+                    return@launch
+                }
+                currentPreviewWavFile = outputFile
+                val vocalGainDb = (20.0 * kotlin.math.log10(result.gainPlan.vocalGain)).toFloat()
+                val backingGainDb = (20.0 * kotlin.math.log10(result.gainPlan.backingGain)).toFloat()
+                _mixSettings.value = _mixSettings.value.copy(
+                    vocalGainDb = vocalGainDb,
+                    instrumentalGainDb = backingGainDb,
+                    timingAlignMs = activeBackingOffsetMs.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                    peakCeilingDb = -1.0f,
+                    autoMixApplied = true,
+                    autoMasterApplied = false,
+                    previewReady = true,
+                    previewListened = false
+                )
+                _statusToast.value = "AUTO PRODUCE preview ready. Auto gain, vocal DSP, de-essing, room reverb and peak protection applied. Listen before saving."
+            } catch (cancelled: CancellationException) {
+                outputFile.delete()
+                throw cancelled
+            } catch (error: Exception) {
+                outputFile.delete()
+                _statusToast.value = "AUTO PRODUCE failed: " + (error.message ?: "audio processing error")
+            } finally {
+                backingFile.delete()
+            }
         }
     }
 
