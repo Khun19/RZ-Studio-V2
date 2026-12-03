@@ -606,6 +606,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (_recordingState.value == RecordingLifecycleState.RECORDING) return
         val draftFile = sessionManager.createDraftFile(_selectedSongTitle.value, _currentTakeNumber.value)
         activeDraftFile = draftFile
+        activeBackingOffsetMs = audioEngine.playbackPositionMs.value.coerceAtLeast(0L)
         _recordingElapsedMs.value = 0L
         coachEngine.resetSessionAccumulators()
 
@@ -1012,31 +1013,79 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _mixSettings.value = updated
         audioEngine.setBackingVolumeDb(updated.instrumentalGainDb)
         currentPreviewWavFile = null
-        _mixSettings.value = updated.copy(previewReady = false, previewListened = false)
+        _mixSettings.value = updated.copy(
+            autoMixApplied = false,
+            autoMasterApplied = false,
+            previewReady = false,
+            previewListened = false
+        )
     }
 
     fun runAiAutoMixAndMaster() {
         viewModelScope.launch {
-            val btAlign = -btManager.routeStatus.value.bluetoothLatencyMs
-            val updated = _mixSettings.value.copy(
-                vocalGainDb = 1.2f,
-                instrumentalGainDb = -2.5f,
-                timingAlignMs = btAlign,
-                peakCeilingDb = -1.0f,
-                autoMixApplied = true,
-                autoMasterApplied = true,
-                previewReady = true,
+            val vocalFile = _latestRecordedWavFile.value
+            if (vocalFile == null || !vocalFile.isFile) {
+                _statusToast.value = "Record a vocal take before using AUTO PRODUCE."
+                return@launch
+            }
+            _mixSettings.value = _mixSettings.value.copy(
+                autoMixApplied = false,
+                autoMasterApplied = false,
+                previewReady = false,
                 previewListened = false
             )
-            _mixSettings.value = updated
-            val file = aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = updated,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            )
-            currentPreviewWavFile = file
-            _statusToast.value = "Auto Mix & Mastering ready. Listen to Mandatory Preview before saving!"
+            _statusToast.value = "AUTO PRODUCE: analyzing vocal and backing audio..."
+            val stamp = System.currentTimeMillis()
+            val backingFile = File(appContext.cacheDir, "auto_production_backing_" + stamp + ".wav")
+            val outputFile = File(appContext.cacheDir, "studio_preview/auto_produce_" + stamp + ".wav")
+            try {
+                val decodedBacking = audioEngine.decodeCurrentBackingToWav(backingFile)
+                if (decodedBacking == null) {
+                    _statusToast.value = "AUTO PRODUCE stopped: backing source could not be decoded."
+                    return@launch
+                }
+                outputFile.parentFile?.mkdirs()
+                val result = withContext(Dispatchers.IO) {
+                    com.example.audio.AutoProductionMixRenderer.renderWavFiles(
+                        vocalFile = vocalFile,
+                        backingFile = decodedBacking,
+                        outputFile = outputFile,
+                        backingOffsetMs = activeBackingOffsetMs,
+                        vocalTrimDb = _mixSettings.value.vocalGainDb.toDouble(),
+                        backingTrimDb = _mixSettings.value.instrumentalGainDb.toDouble()
+                    )
+                }
+                if (result == null || !outputFile.isFile || outputFile.length() <= 44L) {
+                    outputFile.delete()
+                    _statusToast.value = "AUTO PRODUCE failed: unsupported or invalid PCM WAV source."
+                    return@launch
+                }
+                currentPreviewWavFile = outputFile
+                val effectiveVocalGainDb = 20.0 * kotlin.math.log10(result.gainPlan.vocalGain) +
+                    _mixSettings.value.vocalGainDb.toDouble()
+                val effectiveBackingGainDb = 20.0 * kotlin.math.log10(result.gainPlan.backingGain) +
+                    _mixSettings.value.instrumentalGainDb.toDouble()
+                _mixSettings.value = _mixSettings.value.copy(
+                    timingAlignMs = activeBackingOffsetMs.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
+                    peakCeilingDb = -1.0f,
+                    autoMixApplied = true,
+                    autoMasterApplied = false,
+                    previewReady = true,
+                    previewListened = false
+                )
+                _statusToast.value = "AUTO PRODUCE ready. Vocal " +
+                    String.format(Locale.US, "%.1f dB", effectiveVocalGainDb) +
+                    " • Backing " + String.format(Locale.US, "%.1f dB", effectiveBackingGainDb) +
+                    ". Listen before saving."
+            } catch (cancelled: CancellationException) {
+                outputFile.delete()
+                throw cancelled
+            } catch (error: Exception) {
+                outputFile.delete()
+                _statusToast.value = "AUTO PRODUCE failed: " + (error.message ?: "audio processing error")
+            } finally {
+                backingFile.delete()
+            }
         }
     }
 
@@ -1047,13 +1096,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            val file = currentPreviewWavFile ?: aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            ).also { currentPreviewWavFile = it }
-
+            val file = currentPreviewWavFile?.takeIf { it.isFile && it.length() > 44L }
+            if (file == null) {
+                _statusToast.value = "Run AUTO PRODUCE again to generate a current preview."
+                return@launch
+            }
             val playTarget = if (!_abCompareProcessed.value && _latestRecordedWavFile.value?.exists() == true) {
                 _latestRecordedWavFile.value!!
             } else file
@@ -1072,12 +1119,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            val preview = currentPreviewWavFile ?: aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            )
+            val preview = currentPreviewWavFile?.takeIf { it.isFile && it.length() > 44L }
+            if (preview == null) {
+                _statusToast.value = "Run AUTO PRODUCE and listen to its preview before saving."
+                return@launch
+            }
+            val wavInfo = com.example.audio.PcmWavInspector.inspect(preview)
+            if (wavInfo == null) {
+                _statusToast.value = "Final export stopped: preview WAV format could not be validated."
+                return@launch
+            }
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val finalFile = sessionManager.createFinalOutputFile(
                 "Final_${_selectedSongTitle.value.replace(Regex("[^a-zA-Z0-9]"), "_").take(20)}_${System.currentTimeMillis()}.wav"
@@ -1092,7 +1143,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 album = "RZ Studio Finals",
                 dateIso = today,
                 genre = _selectedGenre.value,
-                recordingType = "Mastered Cover Mix",
+                recordingType = "AUTO PRODUCE Mix",
                 coverStyle = _coverStyle.value.labelEn,
                 aiStyle = _coverStyle.value.labelEn,
                 instrumentsCsv = _selectedInstruments.value.joinToString(", ") { it.labelEn },
@@ -1100,11 +1151,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 musicalKey = _selectedKey.value,
                 qualityLabel = _coverQuality.value.labelEn,
                 formatExt = "WAV",
-                sampleRateHz = _coverQuality.value.sampleRateHz,
-                bitDepth = if (sourceHardwareInfo.value.supportsGenuine24Bit48kStudio) 24 else 16,
-                channels = 2,
-                bitrateKbps = 1411,
-                durationMs = _recordingElapsedMs.value.coerceAtLeast(4000L),
+                sampleRateHz = wavInfo.sampleRateHz,
+                bitDepth = wavInfo.bitsPerSample,
+                channels = wavInfo.channels,
+                bitrateKbps = (wavInfo.sampleRateHz * wavInfo.channels * wavInfo.bitsPerSample) / 1000,
+                durationMs = wavInfo.durationMs,
                 fileSizeBytes = finalFile.length(),
                 filePath = finalFile.absolutePath,
                 drawableResName = _selectedCoverDrawableName.value
