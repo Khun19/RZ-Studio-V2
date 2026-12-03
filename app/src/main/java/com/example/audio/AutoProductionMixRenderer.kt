@@ -106,6 +106,35 @@ object AutoProductionMixRenderer {
         return AutoProductionResult(output, sampleRateHz, gainPlan, peak, rmsDb)
     }
 
+
+    fun renderWavFiles(
+        vocalFile: File,
+        backingFile: File,
+        outputFile: File,
+        backingOffsetMs: Long = 0L
+    ): AutoProductionResult? {
+        val vocal = AutoProductionWavFiles.readMono(vocalFile) ?: return null
+        val backingSource = AutoProductionWavFiles.readMono(backingFile) ?: return null
+        val backing = resampleLinear(backingSource.first, backingSource.second, vocal.second)
+        val result = render(vocal.first, backing, vocal.second, backingOffsetMs)
+        AutoProductionWavFiles.writeMono(outputFile, result.samples, result.sampleRateHz)
+        return result
+    }
+
+    private fun resampleLinear(input: ShortArray, sourceRate: Int, targetRate: Int): ShortArray {
+        require(sourceRate in 8_000..96_000 && targetRate in 8_000..96_000)
+        if (sourceRate == targetRate) return input
+        val outputSize = ((input.size.toLong() * targetRate) / sourceRate).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return ShortArray(outputSize) { index ->
+            val position = index.toDouble() * sourceRate / targetRate
+            val lower = position.toInt().coerceIn(0, input.lastIndex)
+            val upper = (lower + 1).coerceAtMost(input.lastIndex)
+            val fraction = position - lower
+            (input[lower] * (1.0 - fraction) + input[upper] * fraction).roundToInt()
+                .coerceIn(-32768, 32767).toShort()
+        }
+    }
+
     private fun gainToTarget(inputDbfs: Double, targetDbfs: Double): Double =
         if (inputDbfs <= -119.9) 1.0 else dbToLinear((targetDbfs - inputDbfs).coerceIn(-26.0, 12.0))
 
