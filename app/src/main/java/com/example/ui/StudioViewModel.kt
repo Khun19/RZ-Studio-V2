@@ -50,9 +50,7 @@ import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
-import com.example.privacy.CloudAiConsentRequest
-import com.example.privacy.CloudAiService
-import com.example.privacy.CloudAiTaskType
+import com.example.privacy.LocalStudioAiService
 import com.example.privacy.DeviceCapabilities
 import com.example.privacy.DeviceCapabilityDetector
 import com.example.recording.DraftCheckpoint
@@ -86,7 +84,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val capabilityDetector = DeviceCapabilityDetector(appContext)
     val capabilities: DeviceCapabilities = capabilityDetector.detect()
 
-    private val cloudAiService = CloudAiService(appContext)
+    private val localAiService = LocalStudioAiService()
     private val btManager = BluetoothCompensationManager(appContext)
     private val audioEngine = LowLatencyAudioEngine(appContext, capabilities, viewModelScope)
     private val sessionManager = RecordingSessionManager(appContext)
@@ -112,10 +110,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _orientationLocked = MutableStateFlow(false)
     val orientationLocked: StateFlow<Boolean> = _orientationLocked.asStateFlow()
-
-    // Policy D Consent Modal
-    private val _pendingConsentRequest = MutableStateFlow<CloudAiConsentRequest?>(null)
-    val pendingConsentRequest: StateFlow<CloudAiConsentRequest?> = _pendingConsentRequest.asStateFlow()
 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
@@ -328,10 +322,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _statusToast.value = null
     }
 
-    fun dismissConsentModal() {
-        _pendingConsentRequest.value = null
-    }
-
     // --- Studio Playback & Sources ---
     fun selectDemoSong(song: BuiltInStudioSong) {
         _selectedSongTitle.value = song.title
@@ -386,30 +376,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun requestLyricVerificationWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
-            taskType = CloudAiTaskType.LYRIC_VERIFICATION,
-            onApproveCloud = { runLyricVerificationCloud() },
-            onUseOnDeviceFallback = { runLyricVerificationOnDevice() }
-        )
-    }
-
-    private fun runLyricVerificationCloud() {
-        viewModelScope.launch {
-            _lyricVerifyState.value = AiOperationState.Running("Verifying lyrics via Gemini 4 Carbon...", isCloud = true)
-            val isMy = _language.value == AppLanguage.BURMESE
-            val res = cloudAiService.verifyLyricsCloud(_selectedSongTitle.value, _lyrics.value, isMy)
-            res.onSuccess { (summary, updatedLines) ->
-                _lyrics.value = updatedLines
-                _lyricVerifyState.value = AiOperationState.Success(summary, usedCloud = true)
-            }.onFailure { err ->
-                _lyricVerifyState.value = AiOperationState.Error(err.localizedMessage ?: "Cloud verification failed.")
-            }
-        }
+        runLyricVerificationOnDevice()
     }
 
     private fun runLyricVerificationOnDevice() {
+        _lyricVerifyState.value = AiOperationState.Running("Checking lyrics locally...", isCloud = false)
         val isMy = _language.value == AppLanguage.BURMESE
-        val (summary, updatedLines) = cloudAiService.verifyLyricsOnDevice(_lyrics.value, isMy)
+        val (summary, updatedLines) = localAiService.verifyLyricsOnDevice(_lyrics.value, isMy)
         _lyrics.value = updatedLines
         _lyricVerifyState.value = AiOperationState.Success(summary, usedCloud = false)
     }
@@ -661,40 +634,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setCoverQuality(quality: CoverQuality) { _coverQuality.value = quality }
 
     fun requestGenerateCoverWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
-            taskType = CloudAiTaskType.COVER_ARRANGEMENT,
-            onApproveCloud = { generateCoverCloud() },
-            onUseOnDeviceFallback = { generateCoverOnDevice() }
-        )
-    }
-
-    private fun generateCoverCloud() {
-        viewModelScope.launch {
-            _coverPlanState.value = AiOperationState.Running("Composing AI Cover via Gemini 4 Carbon...", isCloud = true)
-            val isMy = _language.value == AppLanguage.BURMESE
-            val res = cloudAiService.generateCoverArrangementCloud(
-                songTitle = _selectedSongTitle.value,
-                melodyMode = _melodyMode.value,
-                soundMode = _soundMode.value,
-                style = _coverStyle.value,
-                instruments = _selectedInstruments.value,
-                baseBpm = _manualBpm.value,
-                baseKey = _selectedKey.value,
-                keyMode = _keyMode.value,
-                isBurmeseUi = isMy
-            )
-            res.onSuccess { plan ->
-                applyAndSaveCoverPlan(plan, usedCloud = true)
-            }.onFailure { err ->
-                _coverPlanState.value = AiOperationState.Error(err.localizedMessage ?: "AI Cover generation failed.")
-            }
-        }
+        generateCoverOnDevice()
     }
 
     private fun generateCoverOnDevice() {
         viewModelScope.launch {
+            _coverPlanState.value = AiOperationState.Running("Preparing local cover arrangement...", isCloud = false)
             val isMy = _language.value == AppLanguage.BURMESE
-            val plan = cloudAiService.generateCoverArrangementOnDevice(
+            val plan = localAiService.generateCoverArrangementOnDevice(
                 songTitle = _selectedSongTitle.value,
                 melodyMode = _melodyMode.value,
                 soundMode = _soundMode.value,
@@ -786,42 +733,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setAbCompareProcessed(processed: Boolean) { _abCompareProcessed.value = processed }
 
     fun requestVocalErrorScanWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
-            taskType = CloudAiTaskType.VOCAL_ERROR_DETECTION,
-            onApproveCloud = { runVocalErrorScanCloud() },
-            onUseOnDeviceFallback = { runVocalErrorScanOnDevice() }
-        )
-    }
-
-    private fun runVocalErrorScanCloud() {
-        viewModelScope.launch {
-            _errorScanState.value = AiOperationState.Running("Scanning vocal take with Gemini 4 Carbon...", isCloud = true)
-            val t = audioEngine.telemetry.value
-            val isMy = _language.value == AppLanguage.BURMESE
-            val res = cloudAiService.detectVocalErrorsCloud(
-                trackTitle = _selectedSongTitle.value,
-                avgCentsOff = t.centsOff.takeIf { it != 0f } ?: -16f,
-                peakDb = t.peakDb.takeIf { it > -55f } ?: -1.1f,
-                timingDriftMs = t.timingDriftMs.takeIf { it != 0 } ?: 28,
-                durationSec = (_recordingElapsedMs.value / 1000L).toInt().coerceAtLeast(18),
-                isBurmeseUi = isMy
-            )
-            res.onSuccess { (diagnosis, issues) ->
-                pushUndoSnapshot(_vocalIssues.value)
-                _vocalIssues.value = if (_errorWorkflow.value == ErrorFixWorkflow.AUTO_FIX_AB) {
-                    issues.map { it.copy(accepted = true) }
-                } else issues
-                _errorScanState.value = AiOperationState.Success(diagnosis, usedCloud = true)
-            }.onFailure { err ->
-                _errorScanState.value = AiOperationState.Error(err.localizedMessage ?: "Vocal error scan failed.")
-            }
-        }
+        runVocalErrorScanOnDevice()
     }
 
     private fun runVocalErrorScanOnDevice() {
+        _errorScanState.value = AiOperationState.Running("Analyzing vocal take locally...", isCloud = false)
         val t = audioEngine.telemetry.value
         val isMy = _language.value == AppLanguage.BURMESE
-        val (diagnosis, issues) = cloudAiService.detectVocalErrorsOnDevice(
+        val (diagnosis, issues) = localAiService.detectVocalErrorsOnDevice(
             avgCentsOff = t.centsOff.takeIf { it != 0f } ?: -15f,
             peakDb = t.peakDb.takeIf { it > -55f } ?: -1.2f,
             timingDriftMs = t.timingDriftMs.takeIf { it != 0 } ?: 28,
@@ -970,29 +889,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Vocal Coach Tab ---
     fun requestAiCoachTipsWithConsent(latestScorecard: PerformanceScorecard) {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
-            taskType = CloudAiTaskType.COACH_INSIGHTS,
-            onApproveCloud = { runCoachInsightsCloud(latestScorecard) },
-            onUseOnDeviceFallback = { runCoachInsightsOnDevice(latestScorecard) }
-        )
-    }
-
-    private fun runCoachInsightsCloud(latestScorecard: PerformanceScorecard) {
-        viewModelScope.launch {
-            _coachInsightState.value = AiOperationState.Running("Generating AI Vocal Coach insights...", isCloud = true)
-            val isMy = _language.value == AppLanguage.BURMESE
-            val res = cloudAiService.generateCoachInsightsCloud(latestScorecard, scorecards.value, isMy)
-            res.onSuccess { pair ->
-                _coachInsightState.value = AiOperationState.Success(pair, usedCloud = true)
-            }.onFailure { err ->
-                _coachInsightState.value = AiOperationState.Error(err.localizedMessage ?: "Coach insight error.")
-            }
-        }
+        _coachInsightState.value = AiOperationState.Running("Preparing local vocal coaching tips...", isCloud = false)
+        runCoachInsightsOnDevice(latestScorecard)
     }
 
     private fun runCoachInsightsOnDevice(latestScorecard: PerformanceScorecard) {
         val isMy = _language.value == AppLanguage.BURMESE
-        val pair = cloudAiService.generateCoachInsightsOnDevice(latestScorecard, isMy)
+        val pair = localAiService.generateCoachInsightsOnDevice(latestScorecard, isMy)
         _coachInsightState.value = AiOperationState.Success(pair, usedCloud = false)
     }
 
