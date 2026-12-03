@@ -1,0 +1,37 @@
+# Automatic Lyrics Discovery — Implementation Plan
+
+## Product behavior
+When a user imports a local audio file, RZ Studio attempts a background lyrics lookup. A matching timestamped LRC result is preferred and is rendered through the existing karaoke lyric timeline. Manual LRC/TXT import remains a fallback.
+
+## Current implementation in this branch
+- LRCLIB public search API client using Android `HttpURLConnection`; no API key is embedded.
+- Search by track title, with optional artist and duration-aware candidate scoring.
+- Automatic lookup starts after local audio import.
+- Synced lyrics are parsed by the existing LRC parser and displayed with supplied timestamps.
+- Plain lyrics can be retrieved and displayed with provisional duration-based timing. This is explicitly labelled provisional and is not verified synchronization.
+- Lookup failure, no match, or malformed lyrics leaves manual import available.
+- Network calls run on `Dispatchers.IO` with finite connection/read timeouts.
+
+## Important limitations / trust boundaries
+- Provider coverage is not complete. A no-result response is normal and must not be treated as an application failure.
+- A title-only match can be ambiguous. The implementation rejects low-scoring title matches; artist and duration metadata improve matching when available.
+- Provider lyrics may be inaccurate, incomplete, or unavailable for copyrighted songs. Imported provider text is not certified as correct.
+- **Plain-text automatic timing is not solved by evenly distributing lines.** The current provisional timing is a temporary display fallback only; it is not Karaoke-grade synchronization.
+- Accurate TXT alignment requires a dedicated forced-alignment / speech-recognition pipeline that supports singing and Myanmar language. That engine is not implemented in this branch and must not be advertised as complete.
+- No audio is uploaded to LRCLIB; only metadata search terms are sent.
+- Do not scrape streaming services or bypass source-app restrictions.
+
+## Next engineering stages
+1. Add metadata extraction from audio tags (title, artist, duration) and use all available fields in matching.
+2. Add a second permitted lyrics provider behind the same `LyricsProvider` interface, subject to terms and privacy review.
+3. Implement a real singing-aware Myanmar forced-alignment engine, benchmarked against manually timed reference tracks.
+4. Add persistent cache with provider/source attribution and user correction controls.
+5. Add API31 Redmi physical acceptance: imported track → lookup → correct song match → timestamped karaoke display → offline cache replay.
+
+## Acceptance criteria
+- Exact title/artist/duration matches rank ahead of unrelated results.
+- Synced LRC timestamps are preserved.
+- Plain lyrics are never labelled synced or verified.
+- Network errors and no-match results do not crash import or replace existing valid lyrics.
+- CI unit tests pass before APK artifact is considered buildable.
+- Physical device acceptance remains NOT_RUN until tested on the target Redmi device.
