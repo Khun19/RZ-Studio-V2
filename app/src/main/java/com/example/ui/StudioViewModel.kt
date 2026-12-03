@@ -1013,7 +1013,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _mixSettings.value = updated
         audioEngine.setBackingVolumeDb(updated.instrumentalGainDb)
         currentPreviewWavFile = null
-        _mixSettings.value = updated.copy(previewReady = false, previewListened = false)
+        _mixSettings.value = updated.copy(
+            autoMixApplied = false,
+            autoMasterApplied = false,
+            previewReady = false,
+            previewListened = false
+        )
     }
 
     fun runAiAutoMixAndMaster() {
@@ -1045,7 +1050,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         vocalFile = vocalFile,
                         backingFile = decodedBacking,
                         outputFile = outputFile,
-                        backingOffsetMs = activeBackingOffsetMs
+                        backingOffsetMs = activeBackingOffsetMs,
+                        vocalTrimDb = _mixSettings.value.vocalGainDb.toDouble(),
+                        backingTrimDb = _mixSettings.value.instrumentalGainDb.toDouble()
                     )
                 }
                 if (result == null || !outputFile.isFile || outputFile.length() <= 44L) {
@@ -1054,11 +1061,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 currentPreviewWavFile = outputFile
-                val vocalGainDb = (20.0 * kotlin.math.log10(result.gainPlan.vocalGain)).toFloat()
-                val backingGainDb = (20.0 * kotlin.math.log10(result.gainPlan.backingGain)).toFloat()
+                val effectiveVocalGainDb = 20.0 * kotlin.math.log10(result.gainPlan.vocalGain) +
+                    _mixSettings.value.vocalGainDb.toDouble()
+                val effectiveBackingGainDb = 20.0 * kotlin.math.log10(result.gainPlan.backingGain) +
+                    _mixSettings.value.instrumentalGainDb.toDouble()
                 _mixSettings.value = _mixSettings.value.copy(
-                    vocalGainDb = vocalGainDb,
-                    instrumentalGainDb = backingGainDb,
                     timingAlignMs = activeBackingOffsetMs.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
                     peakCeilingDb = -1.0f,
                     autoMixApplied = true,
@@ -1066,7 +1073,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     previewReady = true,
                     previewListened = false
                 )
-                _statusToast.value = "AUTO PRODUCE preview ready. Auto gain, vocal DSP, de-essing, room reverb and peak protection applied. Listen before saving."
+                _statusToast.value = "AUTO PRODUCE ready. Vocal " +
+                    String.format(Locale.US, "%.1f dB", effectiveVocalGainDb) +
+                    " • Backing " + String.format(Locale.US, "%.1f dB", effectiveBackingGainDb) +
+                    ". Listen before saving."
             } catch (cancelled: CancellationException) {
                 outputFile.delete()
                 throw cancelled
