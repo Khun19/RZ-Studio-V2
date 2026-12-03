@@ -115,7 +115,32 @@ The limiter is deliberately a final safety ceiling, not a substitute for look-ah
 
 AP-2 test coverage has been added for low-frequency attenuation, EQ response change, peak ceiling, stereo frame layout, input immutability, and invalid settings. The AP-1 baseline CI passed, but AP-2 still requires a fresh exact-head CI run before it can be accepted.
 
-## 9. Delivery sequence
+## 9. AP-3 implementation notes
+
+The first two-source renderer is implemented in `AutoProductionMixRenderer`:
+
+- Reads validated PCM16 mono/stereo WAV files and downmixes them to mono.
+- Resamples the decoded backing source to the vocal sample rate.
+- Measures vocal and backing RMS independently and derives bounded gain values (vocal target -20 dBFS; backing target -28 dBFS).
+- Applies the existing bounded DSP chain independently to vocal and backing before summing.
+- Applies a lightweight high-frequency de-esser to the vocal path, a short two-delay room reverb, and a final -1 dBFS sample-peak ceiling.
+- Aligns backing using the recorded backing offset and writes a separate preview WAV.
+- Leaves original vocal and backing files unchanged.
+
+The existing ViewModel action `runAiAutoMixAndMaster()` now invokes the two-source renderer, reports a real preview only when both sources decode successfully, and updates the existing preview state so the current mandatory-preview/save flow can be reused. The first recording segment now captures the backing playback position at recording start.
+
+The backing decoder is exposed as a standalone WAV export path for the production renderer. Its MediaCodec cleanup path now attempts to stop/release the decoder and release the extractor on decode failures.
+
+### AP-3 limitations
+
+- This implementation currently reads decoded sources into memory and is not yet a streaming/chunked renderer. Long-form audio and low-RAM behavior require explicit stress tests and likely a streaming follow-up.
+- The de-esser and room reverb are conservative first-pass DSP implementations; listening tests and parameter tuning are still required.
+- The current renderer outputs mono PCM16. Stereo preservation/spatial processing is not implemented.
+- The -1 dBFS stage is sample-peak protection, not true-peak limiting or standards-based loudness mastering. Therefore `autoMasterApplied` remains false.
+- The existing UI action callback is connected to the new renderer; the visible label/layout still needs a dedicated UI audit.
+- Fresh CI for the latest AP-3 head, codec/runtime tests, API31/API35 tests, and Redmi physical-device listening/thermal checks remain required.
+
+## 10. Delivery sequence
 
 - **AP-0 — Baseline audit:** document the existing prototype and preserve PR #13's recording work.
 - **AP-1 — Audio analysis + WAV validation:** implement pure, testable measurement and robust input validation.
