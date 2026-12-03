@@ -127,7 +127,7 @@ The first two-source renderer is implemented in `AutoProductionMixRenderer`:
 - Aligns backing using the recorded backing offset and writes a separate preview WAV.
 - Leaves original vocal and backing files unchanged.
 
-The existing ViewModel action `runAiAutoMixAndMaster()` now invokes the two-source renderer, reports a real preview only when both sources decode successfully, and updates the existing preview state so the current mandatory-preview/save flow can be reused. The first recording segment now captures the backing playback position at recording start.
+The existing ViewModel action `runAiAutoMixAndMaster()` now invokes the two-source renderer, reports a real preview only when both sources decode successfully, and updates the existing preview state so the current mandatory-preview/save flow can be reused. The first recording segment now captures the backing playback position at recording start. Existing manual gain sliders are treated as trims layered over the measured auto-gain plan. Changing a trim invalidates the old preview; playback and final export now require a fresh production preview instead of silently falling back to the old vocal-only preview renderer.
 
 The backing decoder is exposed as a standalone WAV export path for the production renderer. Its MediaCodec cleanup path now attempts to stop/release the decoder and release the extractor on decode failures.
 
