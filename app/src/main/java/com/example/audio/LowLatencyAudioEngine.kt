@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -393,6 +394,30 @@ class LowLatencyAudioEngine(
             }
         }
     }
+
+    /**
+     * Waits for AudioRecord's writer/finally block to close and patch the vocal WAV.
+     * Call before any post-recording mixdown or file promotion.
+     */
+    suspend fun stopCaptureAndJoin() {
+        stopCapture()
+        captureJob?.join()
+        captureJob = null
+    }
+
+    /**
+     * MediaPlayer output is not part of AudioRecord input. Decode the exact backing
+     * source and mix it into the recorded vocal WAV after capture has safely closed.
+     */
+    suspend fun mixBackingIntoRecording(vocalWavFile: File, backingOffsetMs: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            com.example.recording.BackingTrackMixdown(context).mixIntoRecording(
+                vocalWav = vocalWavFile,
+                backingFile = currentBackingFile,
+                backingUri = currentBackingUri,
+                backingOffsetMs = backingOffsetMs
+            )
+        }
 
     fun stopCapture() {
         isCapturing = false
