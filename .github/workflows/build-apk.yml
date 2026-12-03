@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety]
   workflow_dispatch:
 
 permissions:
