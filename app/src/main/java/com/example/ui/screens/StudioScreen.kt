@@ -147,6 +147,25 @@ fun StudioScreen(
         }
     }
 
+    val lyricsFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIdx >= 0) cursor.getString(nameIdx) else null
+            } ?: "lyrics.txt"
+            val content = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull()
+            if (content.isNullOrBlank()) {
+                permissionWarning = if (isBurmese) "စာသားဖိုင်ကို ဖတ်၍မရပါ။" else "Unable to read the selected lyrics file."
+            } else {
+                viewModel.importLyricsText(content, displayName, playbackDurMs)
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -525,6 +544,15 @@ fun StudioScreen(
                             }
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = { lyricsFileLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
+                    modifier = Modifier.fillMaxWidth().testTag("import_lyrics_button")
+                ) {
+                    Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isBurmese) "LRC / TXT သီချင်းစာသား ထည့်သွင်းရန်" else "Import LRC / TXT Lyrics")
                 }
 
                 // Timing Offset Slider + AI Verify Button
