@@ -65,6 +65,13 @@ class LyricsCache(context: Context) {
         preferences.edit().putString(cacheKey(request), entry.toString()).apply()
     }
 
+    /** Removes all locally cached lyrics metadata. Returns the number of entries removed. */
+    fun clearAll(): Int {
+        val count = preferences.all.size
+        preferences.edit().clear().commit()
+        return count
+    }
+
     private fun cacheKey(request: LyricsSearchRequest): String {
         val identity = listOf(
             normalize(request.title),
