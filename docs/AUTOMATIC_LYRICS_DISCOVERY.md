@@ -4,6 +4,7 @@
 When a user imports a local audio file, RZ Studio attempts a background lyrics lookup. A matching timestamped LRC result is preferred and is rendered through the existing karaoke lyric timeline. Manual LRC/TXT import remains a fallback.
 
 ## Current implementation in this branch
+- M1 import-to-display flow: importing a local audio file clears placeholder/demo lyrics, shows an explicit searching state, and displays provider-matched lyrics as soon as parsing succeeds. The UI distinguishes synced results, unsynced/plain-text results, no match, and lookup errors. It never presents fabricated placeholder lines as the imported song's lyrics.
 - LRCLIB public search API client using Android `HttpURLConnection`; no API key is embedded.
 - Search by track title, with optional artist and duration-aware candidate scoring.
 - Automatic lookup starts after local audio import.
@@ -27,10 +28,10 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 - Do not scrape streaming services or bypass source-app restrictions.
 
 ## Next engineering stages
-1. Add metadata extraction from audio tags (title, artist, duration) and use all available fields in matching.
+1. Complete M1 end-to-end validation on a real imported track, including UI state transitions, LRCLIB match accuracy, no-match/error behavior, and API31 device visibility.
 2. Add a second permitted lyrics provider behind the same `LyricsProvider` interface, subject to terms and privacy review.
 3. Implement a real singing-aware Myanmar forced-alignment engine, benchmarked against manually timed reference tracks.
-4. Validate the new user correction and cache-clear controls with UI/instrumentation tests and API31 device checks.
+4. Validate lyric correction and cache-clear controls with UI/instrumentation tests and API31 device checks.
 5. Add API31 Redmi physical acceptance: imported track → lookup → correct song match → timestamped karaoke display → offline cache replay.
 
 ## Acceptance criteria
