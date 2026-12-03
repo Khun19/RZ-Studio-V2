@@ -246,6 +246,11 @@ class LowLatencyAudioEngine(
         }.onFailure { Log.e(TAG, "playBacking failed", it) }
     }
 
+    fun setBackingVolumeDb(db: Float) {
+        val linear = Math.pow(10.0, db.coerceIn(-36f, 6f) / 20.0).toFloat().coerceIn(0f, 1f)
+        runCatching { mediaPlayer?.setVolume(linear, linear) }
+    }
+
     fun pauseBacking() {
         runCatching {
             if (mediaPlayer?.isPlaying == true) {
