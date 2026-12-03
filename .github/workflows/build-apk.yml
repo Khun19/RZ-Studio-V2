@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feat/voice-recording-and-mix-ux, fix/lyrics-match-and-import-safety, fix/headphone-backing-track-recording-m1]
+    branches: [main, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety, fix/headphone-backing-track-recording-m1]
+# PR base-branch filters are also enabled by the default-branch workflow.
   workflow_dispatch:
 
 permissions:
