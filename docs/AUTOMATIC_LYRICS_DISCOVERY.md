@@ -14,7 +14,7 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 - Successful lyrics results are cached locally for 30 days using normalized title, artist, and a 10-second duration bucket; cache entries retain the provider label and fetch timestamp.
 - Cache data contains lyrics metadata/text only; source audio is not cached or uploaded by this feature.
 - New imports, demo-song selections, permitted-stream changes, manual lyric imports, and cover-version restores invalidate the previous lookup generation. Cancellation is propagated rather than being converted into a no-match result, preventing stale requests from overwriting a newer selection.
-- Users can edit the currently displayed lyric line. Corrections are re-tokenized for Myanmar syllable display and explicitly lose any prior AI-verified flag; editing text does not change timestamps. The correction currently lives in the active in-memory session and is not yet persisted across app restarts or track reloads.
+- Users can edit the currently displayed lyric line. Corrections are re-tokenized for Myanmar syllable display and explicitly lose any prior AI-verified flag; editing text does not change timestamps. Corrections are persisted locally per normalized track title/artist and reapplied to matching timestamped lines when that track's lyrics are loaded again. This does not change the underlying LRC timestamps or prove singing-aware alignment.
 - Users can clear all locally cached lyrics metadata from the lyrics panel. The action does not delete source audio or the currently displayed lyric text.
 
 ## Important limitations / trust boundaries
