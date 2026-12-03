@@ -46,6 +46,18 @@ class LyricsCacheTests {
     }
 
     @Test
+    fun clearAllRemovesCachedLyricsEntries() {
+        val first = LyricsSearchRequest("First Song", "Artist", 180)
+        val second = LyricsSearchRequest("Second Song", "Artist", 210)
+        cache.put(first, LyricsSearchResult("First Song", "Artist", 180, "[00:01.00]One", null))
+        cache.put(second, LyricsSearchResult("Second Song", "Artist", 210, "[00:01.00]Two", null))
+
+        assertEquals(2, cache.clearAll())
+        assertNull(cache.get(first))
+        assertNull(cache.get(second))
+    }
+
+    @Test
     fun expiredCacheEntryIsNotReturned() {
         val request = LyricsSearchRequest("Old Song", "Artist", 200)
         val result = LyricsSearchResult(
