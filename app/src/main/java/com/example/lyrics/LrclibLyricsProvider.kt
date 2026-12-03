@@ -95,10 +95,12 @@ class LrclibLyricsProvider(
         val actualDuration = candidate.durationSeconds
         if (wantedDuration != null && wantedDuration > 0 && actualDuration != null && actualDuration > 0) {
             val difference = abs(wantedDuration - actualDuration).toDouble() / wantedDuration
+            // A large duration mismatch is usually a different recording, remix, or live version.
+            // Do not let a strong title/artist match override this hard mismatch.
+            if (difference > MAX_DURATION_DIFFERENCE) return 0
             score += when {
                 difference <= 0.03 -> 10
                 difference <= 0.08 -> 5
-                difference >= 0.20 -> -25
                 else -> 0
             }
         }
@@ -125,5 +127,6 @@ class LrclibLyricsProvider(
 
     companion object {
         private const val MIN_MATCH_SCORE = 60
+        private const val MAX_DURATION_DIFFERENCE = 0.20
     }
 }
