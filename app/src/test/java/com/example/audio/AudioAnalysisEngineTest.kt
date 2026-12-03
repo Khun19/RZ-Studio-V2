@@ -41,7 +41,7 @@ class AudioAnalysisEngineTest {
         val samples = shortArrayOf(32_767, -32_768, 0, 0)
         val result = AudioAnalysisEngine.analyze(samples, 48_000, channels = 2)
         assertEquals(2L, result.frameCount)
-        assertEquals(2, result.peakAmplitude)
+        assertEquals(32_768, result.peakAmplitude)
         assertEquals(0.5, result.clippedSampleRatio, 0.0)
     }
 
