@@ -51,6 +51,7 @@ import com.example.lyrics.LyricFileParser
 import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricsSearchRequest
 import com.example.lyrics.LrclibLyricsProvider
+import com.example.lyrics.LyricsCache
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
@@ -65,7 +66,10 @@ import com.example.recording.RecordingMode
 import com.example.recording.RecordingSessionManager
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.theme.StudioThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -102,7 +106,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val audioExporter = AudioExporter(appContext)
     private val storageHygiene = StorageHygieneManager(appContext)
     private val lyricsProvider = LrclibLyricsProvider()
+    private val lyricsCache = LyricsCache(appContext)
     private var lyricsLookupJob: Job? = null
+    private var lyricsLookupGeneration = 0L
 
     private val callMonitor = AudioFocusAndCallMonitor(appContext) { reason ->
         viewModelScope.launch {
@@ -366,6 +372,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
      * Timestamped lyrics are preferred. Plain lyrics are provisional, never verified sync.
      */
     private fun findLyricsAutomatically(uri: Uri, fallbackTitle: String) {
+        lyricsLookupGeneration += 1L
+        val lookupGeneration = lyricsLookupGeneration
         lyricsLookupJob?.cancel()
         lyricsLookupJob = viewModelScope.launch {
             val metadata = withContext(Dispatchers.IO) {
@@ -382,20 +390,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     runCatching { retriever.release() }
                 }
             }
-            if (_selectedSongTitle.value != fallbackTitle) return@launch
-            _statusToast.value = "Searching lyrics for ${metadata.first}..."
-            val result = try {
-                lyricsProvider.search(
-                    LyricsSearchRequest(
-                        title = metadata.first,
-                        artist = metadata.second,
-                        durationSeconds = metadata.third?.div(1000L)?.toInt()
-                    )
-                )
-            } catch (_: Exception) {
-                null
+            currentCoroutineContext().ensureActive()
+            if (lookupGeneration != lyricsLookupGeneration || _selectedSongTitle.value != fallbackTitle) return@launch
+            val request = LyricsSearchRequest(
+                title = metadata.first,
+                artist = metadata.second,
+                durationSeconds = metadata.third?.div(1000L)?.toInt()
+            )
+            val cached = lyricsCache.get(request)
+            val result = cached?.result ?: run {
+                _statusToast.value = "Searching lyrics for ${metadata.first}..."
+                try {
+                    lyricsProvider.search(request)?.also { lyricsCache.put(request, it) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
             }
-            if (_selectedSongTitle.value != fallbackTitle) return@launch
+            currentCoroutineContext().ensureActive()
+            if (lookupGeneration != lyricsLookupGeneration || _selectedSongTitle.value != fallbackTitle) return@launch
             if (result == null) {
                 _statusToast.value = "No matching lyrics found for ${metadata.first}. Manual import remains available."
                 return@launch
@@ -410,10 +424,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     _lyrics.value = parsed.lines
                     _lyricOffsetMs.value = 0L
                     _lyricVerifyState.value = AiOperationState.Idle
+                    val sourceLabel = cached?.source ?: LyricsCache.SOURCE_LRCLIB
                     _statusToast.value = if (parsed.isTimestamped) {
-                        "Synced lyrics found for ${result.title} — ${result.artist}."
+                        "Synced lyrics found for ${result.title} — ${result.artist} ($sourceLabel${if (cached != null) ", cached" else ""})."
                     } else {
-                        "Lyrics found for ${result.title}, but timestamps are unavailable. Timing is provisional, not verified."
+                        "Lyrics found for ${result.title}, but timestamps are unavailable. Timing is provisional, not verified ($sourceLabel${if (cached != null) ", cached" else ""})."
                     }
                 }
                 .onFailure {
@@ -1152,6 +1167,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        lyricsLookupGeneration += 1L
+        lyricsLookupJob?.cancel()
         super.onCleared()
         btManager.release()
         callMonitor.release()
