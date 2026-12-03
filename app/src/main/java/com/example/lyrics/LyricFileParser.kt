@@ -2,21 +2,18 @@ package com.example.lyrics
 
 /**
  * Parses user-supplied LRC or plain-text lyrics.
- *
- * LRC timestamps are preserved exactly (including centisecond/millisecond precision).
- * Plain text is only provisionally distributed across the known audio duration; it is
- * explicitly marked untimed so the UI must not present those estimates as verified sync.
+ * Plain text receives provisional timing and is never reported as timestamp-verified.
  */
 data class ParsedLyrics(
     val lines: List<LyricLine>,
+    val isTimestamped: Boolean,
+    val warnings: List<String> = emptyList()
+)
+
+object LyricFileParser {
     private val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val offsetTag = Regex("""(?im)^\s*\[offset:([+-]?\d+)]\s*$""")
     private val metadataTag = Regex("""(?im)^\s*\[(?:ar|al|ti|au|by|re|ve|length|la|kana):[^]]*]\s*$""")
-
-object LyricFileParser {
-    private val timestamp = Regex("""\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]""")
-    private val offsetTag = Regex("""(?im)^\\s*\\[offset:([+-]?\\d+)]\\s*$""")
-    private val metadataTag = Regex("""(?im)^\\s*\\[(?:ar|al|ti|au|by|re|ve|length|la|kana):[^]]*]\\s*$""")
 
     fun parse(content: String, durationMs: Long = 0L): ParsedLyrics {
         val normalized = content.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
@@ -70,7 +67,7 @@ object LyricFileParser {
         }
 
         val plainLines = lyricLines
-            .map { it.replace(Regex("""^\\[[^]]+\\]"""), "").trim() }
+            .map { it.replace(Regex("""^\[[^]]+]"""), "").trim() }
             .filter { it.isNotBlank() }
         require(plainLines.isNotEmpty()) { "No lyric text was found in the selected file." }
         val segmentDuration = if (durationMs > 0L) {
