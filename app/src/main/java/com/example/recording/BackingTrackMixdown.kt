@@ -109,7 +109,8 @@ class BackingTrackMixdown(private val context: Context) {
 
     private fun decodeBacking(file: File?, uri: Uri?): Pcm? = runCatching {
         val extractor = MediaExtractor()
-        val codec: MediaCodec
+        var decoder: MediaCodec? = null
+        var decoderStarted = false
         var sampleRate = 44100
         var channels = 2
         try {
@@ -130,6 +131,7 @@ class BackingTrackMixdown(private val context: Context) {
             extractor.selectTrack(track)
             sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+
             val activeCodec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
             decoder = activeCodec
             activeCodec.configure(format, null, null, 0)
@@ -141,27 +143,28 @@ class BackingTrackMixdown(private val context: Context) {
             var inputDone = false
             var outputDone = false
             var outputChannels = channels
-            var outputEncoding = 2 // AudioFormat.ENCODING_PCM_16BIT
+            var outputEncoding = 2
 
             while (!outputDone) {
                 if (!inputDone) {
-                    val inputIndex = codec.dequeueInputBuffer(10_000)
+                    val inputIndex = activeCodec.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
-                        val inputBuffer = codec.getInputBuffer(inputIndex)!!
+                        val inputBuffer = activeCodec.getInputBuffer(inputIndex)
+                            ?: throw IllegalStateException("Decoder input buffer unavailable.")
                         val size = extractor.readSampleData(inputBuffer, 0)
                         if (size < 0) {
-                            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            activeCodec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            codec.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime, 0)
+                            activeCodec.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime, 0)
                             extractor.advance()
                         }
                     }
                 }
 
-                when (val outputIndex = codec.dequeueOutputBuffer(info, 10_000)) {
+                when (val outputIndex = activeCodec.dequeueOutputBuffer(info, 10_000)) {
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outputFormat = codec.outputFormat
+                        val outputFormat = activeCodec.outputFormat
                         sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         outputChannels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
@@ -170,26 +173,32 @@ class BackingTrackMixdown(private val context: Context) {
                     }
                     else -> if (outputIndex >= 0) {
                         if (info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                            val buffer = codec.getOutputBuffer(outputIndex)!!
+                            val buffer = activeCodec.getOutputBuffer(outputIndex)
+                                ?: throw IllegalStateException("Decoder output buffer unavailable.")
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             val chunk = ByteArray(info.size)
                             buffer.get(chunk)
                             pcm.write(chunk)
                         }
-                        codec.releaseOutputBuffer(outputIndex, false)
+                        activeCodec.releaseOutputBuffer(outputIndex, false)
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
                     }
                 }
             }
-            codec.stop()
-            codec.release()
+
+            activeCodec.stop()
+            decoderStarted = false
+            activeCodec.release()
+            decoder = null
             extractor.release()
 
+            require(outputChannels in 1..2 && sampleRate in 8_000..96_000)
             val bytes = pcm.toByteArray()
             val samples = when (outputEncoding) {
-                4 -> { // ENCODING_PCM_FLOAT
+                4 -> {
                     val floats = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+                    require(floats.remaining() % outputChannels == 0)
                     ShortArray(floats.remaining() / outputChannels) {
                         var sum = 0.0
                         repeat(outputChannels) { sum += floats.get().coerceIn(-1f, 1f) * 32767.0 }
@@ -198,6 +207,7 @@ class BackingTrackMixdown(private val context: Context) {
                 }
                 else -> {
                     val shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    require(shorts.remaining() % outputChannels == 0)
                     ShortArray(shorts.remaining() / outputChannels) {
                         var sum = 0
                         repeat(outputChannels) { sum += shorts.get().toInt() }
