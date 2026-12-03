@@ -19,7 +19,7 @@ class LyricsCacheTests {
 
     @Before
     fun setUp() {
-        val context = RuntimeEnvironment.getApplication<Context>()
+        val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("rz_lyrics_cache", Context.MODE_PRIVATE)
             .edit().clear().commit()
         cache = LyricsCache(context)
