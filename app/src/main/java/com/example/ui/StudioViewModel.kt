@@ -342,6 +342,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Studio Playback & Sources ---
     fun selectDemoSong(song: BuiltInStudioSong) {
+        invalidateLyricsLookup()
         _selectedSongTitle.value = song.title
         _selectedArtist.value = song.artist
         _selectedGenre.value = song.genre
@@ -371,10 +372,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
      * Extracts embedded track metadata and searches for matching lyrics in the background.
      * Timestamped lyrics are preferred. Plain lyrics are provisional, never verified sync.
      */
-    private fun findLyricsAutomatically(uri: Uri, fallbackTitle: String) {
+    private fun invalidateLyricsLookup() {
         lyricsLookupGeneration += 1L
-        val lookupGeneration = lyricsLookupGeneration
         lyricsLookupJob?.cancel()
+        lyricsLookupJob = null
+    }
+
+    private fun findLyricsAutomatically(uri: Uri, fallbackTitle: String) {
+        invalidateLyricsLookup()
+        val lookupGeneration = lyricsLookupGeneration
         lyricsLookupJob = viewModelScope.launch {
             val metadata = withContext(Dispatchers.IO) {
                 val retriever = MediaMetadataRetriever()
@@ -442,6 +448,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _statusToast.value = "Enter a valid http(s) audio stream URL."
             return
         }
+        invalidateLyricsLookup()
         _selectedSongTitle.value = "Permitted Stream Track"
         _selectedArtist.value = "Licensed Stream"
         audioEngine.loadPermittedOnlineLink(url)
@@ -463,6 +470,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun importLyricsText(content: String, fileName: String, durationMs: Long) {
         runCatching { LyricFileParser.parse(content, durationMs) }
             .onSuccess { parsed ->
+                invalidateLyricsLookup()
                 _lyrics.value = parsed.lines
                 _lyricOffsetMs.value = 0L
                 _lyricVerifyState.value = AiOperationState.Idle
@@ -807,6 +815,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restoreCoverVersion(version: CoverVersionEntity) {
+        invalidateLyricsLookup()
         _selectedSongTitle.value = version.songTitle
         _manualBpm.value = version.bpm
         _selectedKey.value = version.musicalKey
