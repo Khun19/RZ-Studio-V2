@@ -113,6 +113,12 @@ object AutoProductionMixRenderer {
         outputFile: File,
         backingOffsetMs: Long = 0L
     ): AutoProductionResult? {
+        require(vocalFile.isFile && backingFile.isFile) { "Vocal or backing WAV file is missing." }
+        val estimatedWorkingBytes = (vocalFile.length() + backingFile.length()) * 4L
+        val heapBudgetBytes = (Runtime.getRuntime().maxMemory() * 0.60).toLong()
+        require(estimatedWorkingBytes <= heapBudgetBytes) {
+            "Track is too large for the current memory budget. Use a shorter take until streaming rendering is available."
+        }
         val vocal = AutoProductionWavFiles.readMono(vocalFile) ?: return null
         val backingSource = AutoProductionWavFiles.readMono(backingFile) ?: return null
         val backing = resampleLinear(backingSource.first, backingSource.second, vocal.second)
