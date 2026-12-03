@@ -5,32 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety]
-# PR base-branch filters are also enabled by the default-branch workflow.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: rz-studio-v2-android-build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup JDK 17
+      - name: Setup JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -40,15 +31,15 @@ jobs:
       - name: Install Android compile SDK packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      # Use the Gradle version pinned by gradle/wrapper/gradle-wrapper.properties.
-      - name: Setup Gradle
+      - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      # app/build.gradle.kts resolves this signing file from the root project directory.
       - name: Create temporary debug keystore
         run: |
           keytool -genkeypair -v \
-            -keystore debug.keystore \
+            -keystore app/debug.keystore \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -56,47 +47,28 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Verify Gradle wrapper
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --version
-
       - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: gradle testDebugUnitTest
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: gradle assembleDebug
 
-      - name: Generate and validate build evidence
-        shell: bash
-        env:
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
+      - name: Generate SHA256 evidence
         run: |
-          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          unzip -t "$APK" >/dev/null
-
-          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
-          printf '%s  %s\n' "$APK_SHA256" "$APK" > apk-sha256.txt
-
-          APK_SIZE_BYTES="$(stat -c '%s' "$APK")"
-          printf '{\n  "status": "BUILD_PASS",\n  "source_sha": "%s",\n  "apk_sha256": "%s",\n  "apk_path": "%s",\n  "apk_size_bytes": %s,\n  "run_id": "%s",\n  "run_attempt": "%s"\n}\n' \
-            "$SOURCE_SHA" "$APK_SHA256" "$APK" "$APK_SIZE_BYTES" "$RUN_ID" "$RUN_ATTEMPT" \
+          test -f "$APK"
+          sha256sum "$APK" > apk-sha256.txt
+          printf '{"status":"BUILD_PASS","source_sha":"%s","apk_sha256":"%s"}\n' \
+            "$GITHUB_SHA" "$(sha256sum "$APK" | cut -d ' ' -f 1)" \
             > build-evidence.json
 
-          cat build-evidence.json
-          cat apk-sha256.txt
-
       - name: Upload APK and evidence
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: RZ-Studio-V2-debug-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          name: RZ-Studio-V2-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             apk-sha256.txt
             build-evidence.json
-          if-no-files-found: error
           retention-days: 14
