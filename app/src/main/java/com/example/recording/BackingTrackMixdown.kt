@@ -13,6 +13,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -66,12 +68,19 @@ class BackingTrackMixdown(private val context: Context) {
             temp.delete()
             return false
         }
-        if (!temp.renameTo(vocalWav)) {
-            vocalWav.delete()
-            if (!temp.renameTo(vocalWav)) {
-                temp.delete()
-                return false
-            }
+        val replaced = runCatching {
+            Files.move(
+                temp.toPath(),
+                vocalWav.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        }.recoverCatching {
+            Files.move(temp.toPath(), vocalWav.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }.isSuccess
+        if (!replaced) {
+            temp.delete()
+            return false
         }
         return true
     }
