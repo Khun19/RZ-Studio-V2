@@ -1,0 +1,173 @@
+name: RZ Studio V2 Exact-SHA Emulator Acceptance
+
+on:
+  push:
+    branches:
+      - test/emulator-acceptance-pr9-pr10
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rz-studio-v2-emulator-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  install-launch:
+    name: PR ${{ matrix.pr }} exact SHA on API ${{ matrix.api-level }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 9
+            source_sha: befb94647b7ce60a8d6500a744a0f449039e91e3
+            api-level: 31
+          - pr: 9
+            source_sha: befb94647b7ce60a8d6500a744a0f449039e91e3
+            api-level: 35
+          - pr: 10
+            source_sha: 1d35b24a8a10304777a57255757fff7fcf0ad3fc
+            api-level: 31
+          - pr: 10
+            source_sha: 1d35b24a8a10304777a57255757fff7fcf0ad3fc
+            api-level: 35
+
+    steps:
+      - name: Checkout exact application source SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.source_sha }}
+          fetch-depth: 1
+
+      - name: Verify checked-out source SHA
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ matrix.source_sha }}
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          echo "EXACT_SOURCE_SHA_PASS=$ACTUAL_SHA"
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android compile SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Create temporary debug keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Verify Gradle wrapper
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
+
+      - name: Build APK from exact source SHA
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Validate APK package and digest
+        shell: bash
+        env:
+          EXPECTED_PACKAGE: com.aistudio.rzaisinging.kxpqzm
+          SOURCE_SHA: ${{ matrix.source_sha }}
+          PR_NUMBER: ${{ matrix.pr }}
+          API_LEVEL: ${{ matrix.api-level }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -t "$APK" >/dev/null
+          ACTUAL_PACKAGE="$(apkanalyzer manifest application-id "$APK")"
+          test "$ACTUAL_PACKAGE" = "$EXPECTED_PACKAGE"
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          APK_SIZE_BYTES="$(stat -c '%s' "$APK")"
+          mkdir -p emulator-evidence
+          printf '{\n  "pr": %s,\n  "source_sha": "%s",\n  "api_level": %s,\n  "package_id": "%s",\n  "apk_sha256": "%s",\n  "apk_size_bytes": %s,\n  "apk_validation": "PASS"\n}\n' \
+            "$PR_NUMBER" "$SOURCE_SHA" "$API_LEVEL" "$ACTUAL_PACKAGE" "$APK_SHA256" "$APK_SIZE_BYTES" \
+            > emulator-evidence/pre-emulator.json
+          cat emulator-evidence/pre-emulator.json
+
+      - name: Start emulator and install/launch exact APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK="app/build/outputs/apk/debug/app-debug.apk"
+            PACKAGE="com.aistudio.rzaisinging.kxpqzm"
+            EXPECTED_API="${{ matrix.api-level }}"
+            ACTUAL_API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            test "$ACTUAL_API" = "$EXPECTED_API"
+            adb logcat -c
+            adb install -r "$APK"
+            adb shell pm path "$PACKAGE" | grep -q "base.apk"
+            adb shell am force-stop "$PACKAGE"
+            START_OUTPUT="$(adb shell am start -W -n "$PACKAGE/com.example.MainActivity" 2>&1)"
+            printf '%s\n' "$START_OUTPUT"
+            printf '%s\n' "$START_OUTPUT" | grep -q "Status: ok"
+            sleep 10
+            adb shell pidof "$PACKAGE" >/dev/null
+            adb shell dumpsys activity activities > /tmp/rz-activities.txt
+            grep -E "mResumedActivity|topResumedActivity" /tmp/rz-activities.txt | grep -q "com.example.MainActivity"
+            adb logcat -d -t 3000 > /tmp/rz-logcat.txt
+            if grep -E "FATAL EXCEPTION|Process: ${PACKAGE}" /tmp/rz-logcat.txt | grep -q .; then
+              echo "Application crash detected in logcat."
+              exit 1
+            fi
+            mkdir -p emulator-evidence
+            adb shell getprop ro.build.version.sdk | tr -d '\r' > emulator-evidence/runtime-api.txt
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" > emulator-evidence/resumed-activity.txt
+            adb shell pm path "$PACKAGE" > emulator-evidence/installed-package-path.txt
+            echo "EMULATOR_INSTALL_LAUNCH_PASS"
+
+      - name: Generate exact-head emulator evidence
+        if: always()
+        shell: bash
+        env:
+          PR_NUMBER: ${{ matrix.pr }}
+          SOURCE_SHA: ${{ matrix.source_sha }}
+          API_LEVEL: ${{ matrix.api-level }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p emulator-evidence
+          printf '{\n  "pr": %s,\n  "source_sha": "%s",\n  "api_level": %s,\n  "run_id": "%s",\n  "install_launch": "%s"\n}\n' \
+            "$PR_NUMBER" "$SOURCE_SHA" "$API_LEVEL" "$RUN_ID" \
+            "$([ -s emulator-evidence/runtime-api.txt ] && echo PASS || echo NOT_PASS)" \
+            > emulator-evidence/result.json
+          cat emulator-evidence/result.json
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rz-studio-pr${{ matrix.pr }}-api${{ matrix.api-level }}-emulator-evidence
+          path: |
+            emulator-evidence/
+            app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+          retention-days: 14
