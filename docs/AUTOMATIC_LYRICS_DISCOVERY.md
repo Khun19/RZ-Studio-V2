@@ -11,6 +11,9 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 - Plain lyrics can be retrieved and displayed with provisional duration-based timing. This is explicitly labelled provisional and is not verified synchronization.
 - Lookup failure, no match, or malformed lyrics leaves manual import available.
 - Network calls run on `Dispatchers.IO` with finite connection/read timeouts.
+- Successful lyrics results are cached locally for 30 days using normalized title, artist, and a 10-second duration bucket; cache entries retain the provider label and fetch timestamp.
+- Cache data contains lyrics metadata/text only; source audio is not cached or uploaded by this feature.
+- Each new import invalidates the previous lookup generation. Cancellation is propagated rather than being converted into a no-match result, preventing stale requests from overwriting a newer selection.
 
 ## Important limitations / trust boundaries
 - Provider coverage is not complete. A no-result response is normal and must not be treated as an application failure.
@@ -25,7 +28,7 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 1. Add metadata extraction from audio tags (title, artist, duration) and use all available fields in matching.
 2. Add a second permitted lyrics provider behind the same `LyricsProvider` interface, subject to terms and privacy review.
 3. Implement a real singing-aware Myanmar forced-alignment engine, benchmarked against manually timed reference tracks.
-4. Add persistent cache with provider/source attribution and user correction controls.
+4. Add user correction controls and cache invalidation/clear controls in the lyrics UI.
 5. Add API31 Redmi physical acceptance: imported track → lookup → correct song match → timestamped karaoke display → offline cache replay.
 
 ## Acceptance criteria
