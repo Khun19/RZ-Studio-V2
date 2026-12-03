@@ -48,6 +48,8 @@ import com.example.library.TrackEntity
 import com.example.lyrics.BuiltInStudioSong
 import com.example.lyrics.LyricFileParser
 import com.example.lyrics.LyricLine
+import com.example.lyrics.LyricsSearchRequest
+import com.example.lyrics.LrclibLyricsProvider
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
@@ -96,6 +98,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val libraryRepo = LibraryRepository(db.libraryDao())
     private val audioExporter = AudioExporter(appContext)
     private val storageHygiene = StorageHygieneManager(appContext)
+    private val lyricsProvider = LrclibLyricsProvider()
+    private var lyricsLookupJob: Job? = null
 
     private val callMonitor = AudioFocusAndCallMonitor(appContext) { reason ->
         viewModelScope.launch {
@@ -350,9 +354,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             LyricLine(1, 6000L, 14000L, "Sing along with low-latency monitoring", MyanmarSyllableSegmenter.tokenizeLine("Sing along with low-latency monitoring"))
         )
         audioEngine.loadLocalAudioUri(uri)
-        _statusToast.value = "Loaded local source: $displayName"
+        _statusToast.value = "Loaded local source: $displayName. Searching for matching lyrics..."
+        findLyricsAutomatically(cleanName)
     }
 
+    /**
+     * Looks up lyrics for an imported local track. Timestamped lyrics are preferred.
+     * Plain lyrics are shown with provisional timing and are explicitly not treated
+     * as verified synchronization.
+     */
+    private fun findLyricsAutomatically(title: String) {
+        lyricsLookupJob?.cancel()
+        lyricsLookupJob = viewModelScope.launch {
+            val result = runCatching {
+                lyricsProvider.search(LyricsSearchRequest(title = title))
+            }.getOrNull()
+            if (_selectedSongTitle.value != title) return@launch
+            if (result == null) {
+                _statusToast.value = "No matching lyrics found for $title. You can import an LRC/TXT file instead."
+                return@launch
+            }
+            val content = result.syncedLyrics ?: result.plainLyrics
+            if (content.isNullOrBlank()) {
+                _statusToast.value = "A matching track was found, but it has no available lyrics."
+                return@launch
+            }
+            runCatching { LyricFileParser.parse(content, audioEngine.playbackDurationMs.value) }
+                .onSuccess { parsed ->
+                    _lyrics.value = parsed.lines
+                    _lyricOffsetMs.value = 0L
+                    _lyricVerifyState.value = AiOperationState.Idle
+                    _statusToast.value = if (parsed.isTimestamped) {
+                        "Synced lyrics found for ${result.title} — ${result.artist}."
+                    } else {
+                        "Lyrics found for ${result.title}, but timestamps are unavailable. Timing is provisional, not verified."
+                    }
+                }
+                .onFailure {
+                    _statusToast.value = "Lyrics were found, but could not be parsed. Manual import remains available."
+                }
+        }
+    }
     fun loadPermittedOnlineLink(url: String) {
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             _statusToast.value = "Enter a valid http(s) audio stream URL."
