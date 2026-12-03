@@ -564,7 +564,7 @@ fun AiCoverMixScreen(
             ChromeGlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.GraphicEq, contentDescription = null, tint = ext.accentCyan)
-                    Text(strings.autoMixMasterTitle, style = MaterialTheme.typography.titleMedium)
+                    Text(if (isBurmese) "အလိုအလျောက် သီချင်းထုတ်လုပ်မှု" else "AUTO PRODUCE", style = MaterialTheme.typography.titleMedium)
                 }
 
                 LabeledSlider("Vocal Gain (${String.format(Locale.US, "%.1f", mixSettings.vocalGainDb)} dB)", (mixSettings.vocalGainDb + 6f) / 12f, 0f..1f) { norm ->
@@ -580,7 +580,7 @@ fun AiCoverMixScreen(
                         .fillMaxWidth()
                         .testTag("run_auto_mix_button")
                 ) {
-                    Text(if (isBurmese) "AI Auto Mix & Master တွက်ချက်မည်" else "Run AI Auto Mix & Mastering")
+                    Text(if (isBurmese) "AUTO PRODUCE စတင်မည်" else "AUTO PRODUCE")
                 }
 
                 Surface(
