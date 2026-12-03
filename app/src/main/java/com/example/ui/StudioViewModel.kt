@@ -1117,6 +1117,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 mixSettings = _mixSettings.value,
                 acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
             )
+            val wavInfo = com.example.audio.PcmWavInspector.inspect(preview)
+            if (wavInfo == null) {
+                _statusToast.value = "Final export stopped: preview WAV format could not be validated."
+                return@launch
+            }
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val finalFile = sessionManager.createFinalOutputFile(
                 "Final_${_selectedSongTitle.value.replace(Regex("[^a-zA-Z0-9]"), "_").take(20)}_${System.currentTimeMillis()}.wav"
@@ -1131,7 +1136,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 album = "RZ Studio Finals",
                 dateIso = today,
                 genre = _selectedGenre.value,
-                recordingType = "Mastered Cover Mix",
+                recordingType = "AUTO PRODUCE Mix",
                 coverStyle = _coverStyle.value.labelEn,
                 aiStyle = _coverStyle.value.labelEn,
                 instrumentsCsv = _selectedInstruments.value.joinToString(", ") { it.labelEn },
@@ -1139,11 +1144,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 musicalKey = _selectedKey.value,
                 qualityLabel = _coverQuality.value.labelEn,
                 formatExt = "WAV",
-                sampleRateHz = _coverQuality.value.sampleRateHz,
-                bitDepth = if (sourceHardwareInfo.value.supportsGenuine24Bit48kStudio) 24 else 16,
-                channels = 2,
-                bitrateKbps = 1411,
-                durationMs = _recordingElapsedMs.value.coerceAtLeast(4000L),
+                sampleRateHz = wavInfo.sampleRateHz,
+                bitDepth = wavInfo.bitsPerSample,
+                channels = wavInfo.channels,
+                bitrateKbps = (wavInfo.sampleRateHz * wavInfo.channels * wavInfo.bitsPerSample) / 1000,
+                durationMs = wavInfo.durationMs,
                 fileSizeBytes = finalFile.length(),
                 filePath = finalFile.absolutePath,
                 drawableResName = _selectedCoverDrawableName.value
