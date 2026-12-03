@@ -9,9 +9,9 @@ package com.example.lyrics
  */
 data class ParsedLyrics(
     val lines: List<LyricLine>,
-    val isTimestamped: Boolean,
-    val warnings: List<String> = emptyList()
-)
+    private val timestamp = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val offsetTag = Regex("""(?im)^\s*\[offset:([+-]?\d+)]\s*$""")
+    private val metadataTag = Regex("""(?im)^\s*\[(?:ar|al|ti|au|by|re|ve|length|la|kana):[^]]*]\s*$""")
 
 object LyricFileParser {
     private val timestamp = Regex("""\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]""")
