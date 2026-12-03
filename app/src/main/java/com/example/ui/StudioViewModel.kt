@@ -793,7 +793,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Auto Mix, Auto Mastering & Mandatory Preview ---
     fun updateMixSettings(transform: (MixMasterSettings) -> MixMasterSettings) {
-        _mixSettings.value = transform(_mixSettings.value)
+        val updated = transform(_mixSettings.value)
+        _mixSettings.value = updated
+        audioEngine.setBackingVolumeDb(updated.instrumentalGainDb)
+        currentPreviewWavFile = null
+        _mixSettings.value = updated.copy(previewReady = false, previewListened = false)
     }
 
     fun runAiAutoMixAndMaster() {
