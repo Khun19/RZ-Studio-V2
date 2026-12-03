@@ -64,7 +64,7 @@ class LrclibLyricsProvider(
                     runCatching { results.getJSONObject(index).toLyricsResult() }.getOrNull()
                 }.filter { it.hasAnyLyrics }
                 candidates
-                    .map { it to score(it, request) }
+                    .map { it to scoreCandidate(it, request) }
                     .filter { it.second >= MIN_MATCH_SCORE }
                     .maxByOrNull { it.second }
                     ?.first
@@ -73,7 +73,7 @@ class LrclibLyricsProvider(
             }
         }
 
-    private fun score(candidate: LyricsSearchResult, request: LyricsSearchRequest): Int {
+    internal fun scoreCandidate(candidate: LyricsSearchResult, request: LyricsSearchRequest): Int {
         val wantedTitle = normalize(request.title)
         val actualTitle = normalize(candidate.title)
         if (wantedTitle.isBlank() || actualTitle.isBlank()) return 0
