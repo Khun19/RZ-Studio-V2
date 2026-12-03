@@ -56,6 +56,7 @@ import com.example.privacy.DeviceCapabilityDetector
 import com.example.recording.DraftCheckpoint
 import com.example.recording.RecordingForegroundService
 import com.example.recording.RecordingLifecycleState
+import com.example.recording.RecordingInputMode
 import com.example.recording.RecordingMode
 import com.example.recording.RecordingSessionManager
 import com.example.ui.i18n.AppLanguage
@@ -150,6 +151,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Recording Engine State
     private val _recordingMode = MutableStateFlow(RecordingMode.ONE_TAKE)
     val recordingMode: StateFlow<RecordingMode> = _recordingMode.asStateFlow()
+
+    private val _recordingInputMode = MutableStateFlow(RecordingInputMode.VOICE)
+    val recordingInputMode: StateFlow<RecordingInputMode> = _recordingInputMode.asStateFlow()
 
     private val _recordingState = MutableStateFlow(RecordingLifecycleState.IDLE)
     val recordingState: StateFlow<RecordingLifecycleState> = _recordingState.asStateFlow()
@@ -404,6 +408,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _recordingMode.value = mode
     }
 
+    fun setRecordingInputMode(mode: RecordingInputMode) {
+        if (_recordingState.value == RecordingLifecycleState.RECORDING) return
+        _recordingInputMode.value = mode
+    }
+
     fun setPunchInRange(startMs: Long, endMs: Long) {
         _punchInRangeMs.value = startMs.coerceAtLeast(0L) to endMs.coerceAtLeast(startMs + 2000L)
     }
@@ -417,7 +426,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         val startPos = if (_recordingMode.value == RecordingMode.PUNCH_IN) _punchInRangeMs.value.first else 0L
         audioEngine.playBacking(startFromMs = startPos)
-        audioEngine.startCapture(draftFile, capabilities.tier.preferredSampleRate)
+        audioEngine.startCapture(draftFile, capabilities.tier.preferredSampleRate, _recordingInputMode.value)
         callMonitor.startMonitoring()
         RecordingForegroundService.start(appContext, _selectedSongTitle.value)
         _recordingState.value = RecordingLifecycleState.RECORDING
@@ -451,7 +460,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val nextFile = sessionManager.createDraftFile(_selectedSongTitle.value, _currentTakeNumber.value)
         activeDraftFile = nextFile
         audioEngine.playBacking()
-        audioEngine.startCapture(nextFile, capabilities.tier.preferredSampleRate)
+        audioEngine.startCapture(nextFile, capabilities.tier.preferredSampleRate, _recordingInputMode.value)
         callMonitor.startMonitoring()
         RecordingForegroundService.start(appContext, _selectedSongTitle.value)
         _recordingState.value = RecordingLifecycleState.RECORDING
