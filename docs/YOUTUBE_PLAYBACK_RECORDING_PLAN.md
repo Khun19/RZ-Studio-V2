@@ -52,6 +52,7 @@ The app must not mislabel a microphone recording as a separate instrumental trac
 - Tests that capture denial never reports backing audio present.
 - Tests that a mic-only WAV is never labeled as a separate backing track.
 - Exact-head CI and artifact provenance for each implementation PR.
+- The Android build workflow's `pull_request.branches` filter must include the target feature branch for stacked PRs, so this PR receives exact-head CI instead of being silently skipped.
 
 ### Physical device — Redmi M2007J22C, Android 12 / API 31
 - Verify official YouTube handoff and return-to-app behavior.
