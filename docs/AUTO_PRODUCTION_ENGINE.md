@@ -101,7 +101,21 @@ Presets are starting points. The final processing plan must still be bounded by 
 
 A passing Gradle build is not proof of audio correctness. Unit tests, codec/runtime tests, and physical-device acceptance are separate gates.
 
-## 8. Delivery sequence
+## 8. AP-2 implementation notes
+
+The first DSP foundation is implemented in `AutoDspProcessor` as a pure Kotlin offline processor for PCM16 mono/stereo buffers:
+
+- RBJ-style second-order high-pass biquad.
+- Parametric peaking EQ with bounded frequency, Q, and gain.
+- Per-channel envelope compressor with bounded threshold, ratio, attack, and release.
+- Final hard peak ceiling as a safety limiter.
+- Input buffers are not mutated; output length and interleaved channel layout are preserved.
+
+The limiter is deliberately a final safety ceiling, not a substitute for look-ahead limiting or true-peak control. The compressor is a basic feed-forward prototype; no side-chain, de-esser, or automatic parameter selection is claimed. The DSP chain is not yet wired into the app's AUTO PRODUCE UI.
+
+AP-2 test coverage has been added for low-frequency attenuation, EQ response change, peak ceiling, stereo frame layout, input immutability, and invalid settings. The AP-1 baseline CI passed, but AP-2 still requires a fresh exact-head CI run before it can be accepted.
+
+## 9. Delivery sequence
 
 - **AP-0 — Baseline audit:** document the existing prototype and preserve PR #13's recording work.
 - **AP-1 — Audio analysis + WAV validation:** implement pure, testable measurement and robust input validation.
