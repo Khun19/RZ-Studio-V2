@@ -42,6 +42,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -94,6 +97,8 @@ fun AiCoverMixScreen(
     val abProcessed by viewModel.abCompareProcessed.collectAsStateWithLifecycle()
     val mixSettings by viewModel.mixSettings.collectAsStateWithLifecycle()
     val isPreviewPlaying by viewModel.isPreviewPlaying.collectAsStateWithLifecycle()
+
+    var advancedMixing by remember { mutableStateOf(false) }
 
     val availableKeys = listOf("C Major", "D Major", "E Minor", "G Major", "A Minor", "Bb Major")
 
@@ -322,47 +327,136 @@ fun AiCoverMixScreen(
             }
         }
 
-        // 3. Natural Vocal Enhancement & DSP
+        // 3. Easy and Advanced Mixing
         item {
             ChromeGlassCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Tune, contentDescription = null, tint = ext.accentCyan)
-                    Text(strings.vocalEnhancementTitle, style = MaterialTheme.typography.titleMedium)
-                }
-
-                LabeledSlider("Noise Reduction", vocalSettings.noiseReduction, 0f..1f) { v ->
-                    viewModel.updateVocalSettings { it.copy(noiseReduction = v) }
-                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Auto-Level Control", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = vocalSettings.autoLevelControl,
-                        onCheckedChange = { on -> viewModel.updateVocalSettings { it.copy(autoLevelControl = on) } }
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = ext.accentCyan)
+                    Text(if (isBurmese) "အသံရောစပ်ခြင်း" else "Mixing Controls", style = MaterialTheme.typography.titleMedium)
+                }
+                Text(
+                    if (isBurmese) "ပုံမှန်အသုံးပြုသူများအတွက် Easy Mode ကို အရင်အသုံးပြုပါ။" else "Start with Easy Mode. Advanced controls are optional.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !advancedMixing,
+                        onClick = { advancedMixing = false },
+                        label = { Text(if (isBurmese) "လွယ်ကူသော Mode" else "Easy Mode") }
+                    )
+                    FilterChip(
+                        selected = advancedMixing,
+                        onClick = { advancedMixing = true },
+                        label = { Text(if (isBurmese) "အသေးစိတ် Mode" else "Advanced Mode") }
                     )
                 }
-                LabeledSlider("Vocal Clarity", vocalSettings.clarityBoost, 0f..1f) { v ->
-                    viewModel.updateVocalSettings { it.copy(clarityBoost = v) }
+
+                Text(if (isBurmese) "အသံပုံစံရွေးချယ်ရန်" else "Quick Presets", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val presets = listOf(
+                        "Natural" to listOf(0.18f, 0.25f, 0.08f, 0.02f, 0.25f, 0f, -2.5f),
+                        "Studio" to listOf(0.28f, 0.55f, 0.35f, 0.10f, 0.45f, 1f, -3.5f),
+                        "Karaoke" to listOf(0.42f, 0.40f, 0.15f, 0.06f, 0.35f, 1.5f, -4f),
+                        "Concert" to listOf(0.20f, 0.35f, 0.60f, 0.24f, 0.40f, 1f, -2f),
+                        "Soft" to listOf(0.30f, 0.25f, 0.20f, 0.03f, 0.20f, -1f, -3f),
+                        "Powerful" to listOf(0.24f, 0.62f, 0.18f, 0.08f, 0.68f, 2f, -5f)
+                    )
+                    presets.forEach { (name, values) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                viewModel.updateVocalSettings {
+                                    it.copy(
+                                        noiseReduction = values[0],
+                                        clarityBoost = values[1],
+                                        reverbAmount = values[2],
+                                        softEchoAmount = values[3],
+                                        dynamicCompression = values[4]
+                                    )
+                                }
+                                viewModel.updateMixSettings {
+                                    it.copy(vocalGainDb = values[5], instrumentalGainDb = values[6])
+                                }
+                            },
+                            label = { Text(name) }
+                        )
+                    }
                 }
-                LabeledSlider(
-                    "Natural Pitch Centering (No Robotic Autotune)",
-                    vocalSettings.naturalPitchCorrection,
-                    0f..0.55f
-                ) { v ->
-                    viewModel.updateVocalSettings { it.copy(naturalPitchCorrection = v) }
+
+                Text(if (isBurmese) "အဓိက ချိန်ညှိမှုများ" else "Easy Controls", style = MaterialTheme.typography.labelLarge)
+                DbSlider(
+                    label = if (isBurmese) "Vocal Volume" else "Vocal Volume",
+                    value = mixSettings.vocalGainDb,
+                    range = -12f..6f,
+                    suffix = "dB"
+                ) { value ->
+                    viewModel.updateMixSettings { it.copy(vocalGainDb = value) }
                 }
-                LabeledSlider("Studio Reverb", vocalSettings.reverbAmount, 0f..1f) { v ->
-                    viewModel.updateVocalSettings { it.copy(reverbAmount = v) }
+                DbSlider(
+                    label = if (isBurmese) "နောက်ခံတေးဂီတ အသံ (Playback)" else "Backing Music Level (Playback)",
+                    value = mixSettings.instrumentalGainDb,
+                    range = -24f..0f,
+                    suffix = "dB"
+                ) { value ->
+                    viewModel.updateMixSettings { it.copy(instrumentalGainDb = value) }
                 }
-                LabeledSlider("Soft Echo", vocalSettings.softEchoAmount, 0f..0.8f) { v ->
-                    viewModel.updateVocalSettings { it.copy(softEchoAmount = v) }
+                LabeledSlider("Noise Reduction", vocalSettings.noiseReduction, 0f..1f) { value ->
+                    viewModel.updateVocalSettings { it.copy(noiseReduction = value) }
                 }
-                LabeledSlider("Dynamic Compression", vocalSettings.dynamicCompression, 0f..1f) { v ->
-                    viewModel.updateVocalSettings { it.copy(dynamicCompression = v) }
+                LabeledSlider("Vocal Clarity", vocalSettings.clarityBoost, 0f..1f) { value ->
+                    viewModel.updateVocalSettings { it.copy(clarityBoost = value) }
                 }
+                LabeledSlider("Echo", vocalSettings.softEchoAmount, 0f..0.8f) { value ->
+                    viewModel.updateVocalSettings { it.copy(softEchoAmount = value) }
+                }
+                LabeledSlider("Reverb", vocalSettings.reverbAmount, 0f..1f) { value ->
+                    viewModel.updateVocalSettings { it.copy(reverbAmount = value) }
+                }
+
+                if (advancedMixing) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    Text(if (isBurmese) "အသေးစိတ် အသံညှိမှု" else "Advanced DSP", style = MaterialTheme.typography.labelLarge)
+                    LabeledSlider("High EQ / Clarity", vocalSettings.eqHighDb, -6f..6f) { value ->
+                        viewModel.updateVocalSettings { it.copy(eqHighDb = value) }
+                    }
+                    LabeledSlider("Dynamic Compression", vocalSettings.dynamicCompression, 0f..1f) { value ->
+                        viewModel.updateVocalSettings { it.copy(dynamicCompression = value) }
+                    }
+                    LabeledSlider(
+                        "Natural Pitch Centering",
+                        vocalSettings.naturalPitchCorrection,
+                        0f..0.55f
+                    ) { value ->
+                        viewModel.updateVocalSettings { it.copy(naturalPitchCorrection = value) }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Auto-Level Control", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = vocalSettings.autoLevelControl,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateVocalSettings { it.copy(autoLevelControl = enabled) }
+                            }
+                        )
+                    }
+                }
+
+                Text(
+                    if (isBurmese) {
+                        "မှတ်ချက် — Backing Music Level သည် လက်ရှိ Playback အသံကိုသာ ညှိပေးသည်။ Final Export တွင် Vocal နှင့် Instrumental ကို အပြည့်အဝ ရောစပ်ခြင်းကို သီးခြားအတည်ပြုစမ်းသပ်ရန် လိုအပ်သည်။"
+                    } else {
+                        "Note: Backing Music Level currently adjusts playback only. Full vocal + instrumental rendering in the final export still requires separate implementation and verification."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -544,3 +638,24 @@ private fun LabeledSlider(
         Slider(value = value, onValueChange = onValueChange, valueRange = range)
     }
 }
+
+@Composable
+private fun DbSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    suffix: String,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(String.format(Locale.US, "%.1f %s", value, suffix), style = MaterialTheme.typography.labelSmall)
+        }
+        Slider(value = value.coerceIn(range), onValueChange = onValueChange, valueRange = range)
+    }
+}
+
