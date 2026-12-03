@@ -1096,13 +1096,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            val file = currentPreviewWavFile ?: aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            ).also { currentPreviewWavFile = it }
-
+            val file = currentPreviewWavFile?.takeIf { it.isFile && it.length() > 44L }
+            if (file == null) {
+                _statusToast.value = "Run AUTO PRODUCE again to generate a current preview."
+                return@launch
+            }
             val playTarget = if (!_abCompareProcessed.value && _latestRecordedWavFile.value?.exists() == true) {
                 _latestRecordedWavFile.value!!
             } else file
@@ -1121,12 +1119,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            val preview = currentPreviewWavFile ?: aiCoverMixEngine.renderProcessedPreviewWav(
-                sourceVocalFile = _latestRecordedWavFile.value,
-                vocalSettings = _vocalSettings.value,
-                mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
-            )
+            val preview = currentPreviewWavFile?.takeIf { it.isFile && it.length() > 44L }
+            if (preview == null) {
+                _statusToast.value = "Run AUTO PRODUCE and listen to its preview before saving."
+                return@launch
+            }
             val wavInfo = com.example.audio.PcmWavInspector.inspect(preview)
             if (wavInfo == null) {
                 _statusToast.value = "Final export stopped: preview WAV format could not be validated."
