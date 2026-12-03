@@ -489,6 +489,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _lyricOffsetMs.value = offsetMs.coerceIn(-3000L, 3000L)
     }
 
+    /** Applies a user correction to one lyric line without claiming timing verification. */
+    fun updateLyricLineText(index: Int, correctedText: String) {
+        val cleanText = correctedText.trim()
+        if (cleanText.isBlank() || index !in _lyrics.value.indices) {
+            _statusToast.value = "Enter valid lyric text before saving."
+            return
+        }
+        _lyrics.value = _lyrics.value.mapIndexed { lineIndex, line ->
+            if (lineIndex == index) {
+                line.copy(
+                    text = cleanText,
+                    words = MyanmarSyllableSegmenter.tokenizeLine(cleanText),
+                    verifiedByAi = false
+                )
+            } else line
+        }
+        _statusToast.value = "Lyric line " + (index + 1) + " corrected. Timing was not changed."
+    }
+
+    fun clearLyricsCache() {
+        val removed = lyricsCache.clearAll()
+        _statusToast.value = "Cleared " + removed + " cached lyrics entries from this device."
+    }
+
     fun requestLyricVerificationWithConsent() {
         runLyricVerificationOnDevice()
     }
