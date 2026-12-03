@@ -559,7 +559,7 @@ fun AiCoverMixScreen(
             }
         }
 
-        // 5. AI Auto Mix & Auto Mastering with Mandatory Preview Player
+        // 5. AUTO PRODUCE with mandatory preview and final export
         item {
             ChromeGlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
