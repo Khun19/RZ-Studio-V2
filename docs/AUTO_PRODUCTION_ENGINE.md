@@ -137,7 +137,7 @@ The backing decoder is exposed as a standalone WAV export path for the productio
 - The de-esser and room reverb are conservative first-pass DSP implementations; listening tests and parameter tuning are still required.
 - The current renderer outputs mono PCM16. Stereo preservation/spatial processing is not implemented.
 - The -1 dBFS stage is sample-peak protection, not true-peak limiting or standards-based loudness mastering. Therefore `autoMasterApplied` remains false.
-- The existing UI action callback is connected to the new renderer; the visible label/layout still needs a dedicated UI audit.
+- The existing UI action callback is connected to the new renderer and the visible action/section labels now say AUTO PRODUCE. UI layout and accessibility testing remain.
 - Fresh CI for the latest AP-3 head, codec/runtime tests, API31/API35 tests, and Redmi physical-device listening/thermal checks remain required.
 
 ## 10. Delivery sequence
