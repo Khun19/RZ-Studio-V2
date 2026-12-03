@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -431,6 +432,22 @@ class LowLatencyAudioEngine(
             }
         }
     }
+
+    suspend fun stopCaptureAndJoin() {
+        stopCapture()
+        captureJob?.join()
+        captureJob = null
+    }
+
+    suspend fun mixBackingIntoRecording(vocalWavFile: File, backingOffsetMs: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            com.example.recording.BackingTrackMixdown(context).mixIntoRecording(
+                vocalWav = vocalWavFile,
+                backingFile = currentBackingFile,
+                backingUri = currentBackingUri,
+                backingOffsetMs = backingOffsetMs
+            )
+        }
 
     fun stopCapture() {
         isCapturing = false
