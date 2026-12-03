@@ -732,10 +732,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // --- Vocal Enhancement & Post-Recording AI Error Detection ---
     fun updateVocalSettings(transform: (VocalEnhancementSettings) -> VocalEnhancementSettings) {
         val updated = transform(_vocalSettings.value)
-        // Enforce natural restrained pitch correction ceiling (<= 0.55f, no robotic autotune)
+        // Enforce natural restrained pitch correction ceiling (<= 0.55f, no robotic autotune).
         _vocalSettings.value = updated.copy(
             naturalPitchCorrection = updated.naturalPitchCorrection.coerceIn(0f, 0.55f)
         )
+        currentPreviewWavFile = null
+        _mixSettings.value = _mixSettings.value.copy(previewReady = false, previewListened = false)
     }
 
     fun setErrorWorkflow(wf: ErrorFixWorkflow) { _errorWorkflow.value = wf }
