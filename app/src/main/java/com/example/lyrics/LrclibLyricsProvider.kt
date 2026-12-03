@@ -117,11 +117,11 @@ class LrclibLyricsProvider(
 
     private fun normalize(value: String): String = value
         .lowercase(Locale.ROOT)
-        .replace(Regex("""\\([^)]*\\)"""), " ")
-        .replace(Regex("""\\[[^]]*]"""), " ")
-        .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
+        .replace(Regex("""\([^)]*\)"""), " ")
+        .replace(Regex("""\[[^]]*]"""), " ")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
         .trim()
-        .replace(Regex("""\\s+"""), " ")
+        .replace(Regex("""\s+"""), " ")
 
     companion object {
         private const val MIN_MATCH_SCORE = 60
