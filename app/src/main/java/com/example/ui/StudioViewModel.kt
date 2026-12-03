@@ -606,6 +606,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (_recordingState.value == RecordingLifecycleState.RECORDING) return
         val draftFile = sessionManager.createDraftFile(_selectedSongTitle.value, _currentTakeNumber.value)
         activeDraftFile = draftFile
+        activeBackingOffsetMs = audioEngine.playbackPositionMs.value.coerceAtLeast(0L)
         _recordingElapsedMs.value = 0L
         coachEngine.resetSessionAccumulators()
 
