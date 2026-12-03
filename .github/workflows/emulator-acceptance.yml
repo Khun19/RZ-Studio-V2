@@ -111,40 +111,16 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+          SOURCE_SHA: ${{ matrix.source_sha }}
         with:
           api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: |
-            set -euo pipefail
-            APK="app/build/outputs/apk/debug/app-debug.apk"
-            PACKAGE="com.aistudio.rzaisinging.kxpqzm"
-            EXPECTED_API="${{ matrix.api-level }}"
-            ACTUAL_API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-            test "$ACTUAL_API" = "$EXPECTED_API"
-            adb logcat -c
-            adb install -r "$APK"
-            adb shell pm path "$PACKAGE" | grep -q "base.apk"
-            adb shell am force-stop "$PACKAGE"
-            START_OUTPUT="$(adb shell am start -W -n "$PACKAGE/com.example.MainActivity" 2>&1)"
-            printf '%s\n' "$START_OUTPUT"
-            printf '%s\n' "$START_OUTPUT" | grep -q "Status: ok"
-            sleep 10
-            adb shell pidof "$PACKAGE" >/dev/null
-            adb shell dumpsys activity activities > /tmp/rz-activities.txt
-            grep -E "mResumedActivity|topResumedActivity" /tmp/rz-activities.txt | grep -q "com.example.MainActivity"
-            adb logcat -d -t 3000 > /tmp/rz-logcat.txt
-            if grep -E "FATAL EXCEPTION|Process: ${PACKAGE}" /tmp/rz-logcat.txt | grep -q .; then
-              echo "Application crash detected in logcat."
-              exit 1
-            fi
-            mkdir -p emulator-evidence
-            adb shell getprop ro.build.version.sdk | tr -d '\r' > emulator-evidence/runtime-api.txt
-            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" > emulator-evidence/resumed-activity.txt
-            adb shell pm path "$PACKAGE" > emulator-evidence/installed-package-path.txt
-            echo "EMULATOR_INSTALL_LAUNCH_PASS"
+          script: >-
+            bash -euo pipefail -c 'mkdir -p emulator-evidence; trap "adb logcat -d -t 3000 > emulator-evidence/logcat.txt 2>&1 || true" EXIT; APK="app/build/outputs/apk/debug/app-debug.apk"; PACKAGE="com.aistudio.rzaisinging.kxpqzm"; EXPECTED_API="${{ matrix.api-level }}"; ACTUAL_API="$(adb shell getprop ro.build.version.sdk | tr -d "\\r")"; test "$ACTUAL_API" = "$EXPECTED_API"; PRE_SHA="$(grep -oE "\"apk_sha256\": \"[a-f0-9]+\"" emulator-evidence/pre-emulator.json | cut -d "\"" -f4)"; test -n "$PRE_SHA"; adb logcat -c; adb install -r "$APK"; adb shell pm path "$PACKAGE" | grep -q "base.apk"; adb shell am force-stop "$PACKAGE"; START_OUTPUT="$(adb shell am start -W -n "$PACKAGE/com.example.MainActivity" 2>&1)"; echo "$START_OUTPUT"; echo "$START_OUTPUT" | grep -q "Status: ok"; sleep 10; adb shell pidof "$PACKAGE" >/dev/null; adb shell dumpsys activity activities > emulator-evidence/activities.txt; grep -E "mResumedActivity|topResumedActivity" emulator-evidence/activities.txt | grep -q "com.example.MainActivity"; adb shell getprop ro.build.version.sdk | tr -d "\\r" > emulator-evidence/runtime-api.txt; adb shell pm path "$PACKAGE" > emulator-evidence/installed-package-path.txt; POST_SHA="$(sha256sum "$APK" | cut -d " " -f1)"; test "$PRE_SHA" = "$POST_SHA"; printf "{\\n  \"source_sha\": \"%s\",\\n  \"apk_sha256_before\": \"%s\",\\n  \"apk_sha256_after\": \"%s\",\\n  \"sha_unchanged\": true\\n}\\n" "$SOURCE_SHA" "$PRE_SHA" "$POST_SHA" > emulator-evidence/post-emulator.json; if grep -E "FATAL EXCEPTION|Process: ${PACKAGE}" emulator-evidence/logcat.txt 2>/dev/null | grep -q .; then echo "Application crash detected in logcat."; exit 1; fi; echo "EMULATOR_INSTALL_LAUNCH_PASS"'
+          
 
       - name: Generate exact-head emulator evidence
         if: always()
