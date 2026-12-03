@@ -54,6 +54,8 @@ import com.example.lyrics.LrclibLyricsProvider
 import com.example.lyrics.LyricsCache
 import com.example.lyrics.LyricsCorrectionStore
 import com.example.lyrics.LyricViewMode
+import com.example.lyrics.LyricsLookupPhase
+import com.example.lyrics.LyricsLookupState
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.example.privacy.AiOperationState
 import com.example.privacy.LocalStudioAiService
@@ -147,6 +149,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _lyrics = MutableStateFlow(demoSongs.first().lyrics)
     val lyrics: StateFlow<List<LyricLine>> = _lyrics.asStateFlow()
+
+    private val _lyricsLookupState = MutableStateFlow(LyricsLookupState())
+    val lyricsLookupState: StateFlow<LyricsLookupState> = _lyricsLookupState.asStateFlow()
 
     private val _lyricViewMode = MutableStateFlow(LyricViewMode.THREE_LINE_SYNC)
     val lyricViewMode: StateFlow<LyricViewMode> = _lyricViewMode.asStateFlow()
@@ -350,6 +355,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _selectedGenre.value = song.genre
         _selectedCoverDrawableName.value = song.coverDrawableName
         _lyrics.value = lyricsCorrectionStore.apply(song.title, song.artist, song.lyrics)
+        _lyricsLookupState.value = LyricsLookupState(phase = LyricsLookupPhase.IDLE)
         _manualBpm.value = song.bpm
         _selectedKey.value = song.musicalKey
         audioEngine.setTargetPitchHz(song.rootFreqHz)
@@ -361,9 +367,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _selectedSongTitle.value = cleanName
         _selectedArtist.value = "Local Source"
         _selectedGenre.value = "Imported Audio"
-        _lyrics.value = listOf(
-            LyricLine(0, 0L, 6000L, "$cleanName — Vocal Ready", MyanmarSyllableSegmenter.tokenizeLine("$cleanName — Vocal Ready")),
-            LyricLine(1, 6000L, 14000L, "Sing along with low-latency monitoring", MyanmarSyllableSegmenter.tokenizeLine("Sing along with low-latency monitoring"))
+        // Never display fabricated/demo lyric text for an imported song.
+        // The lyrics panel remains in an explicit searching/empty state until a match is found.
+        _lyrics.value = emptyList()
+        _lyricsLookupState.value = LyricsLookupState(
+            phase = LyricsLookupPhase.SEARCHING,
+            searchedTitle = cleanName
         )
         audioEngine.loadLocalAudioUri(uri)
         _statusToast.value = "Loaded local source: $displayName. Searching for matching lyrics..."
@@ -405,31 +414,55 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 artist = metadata.second,
                 durationSeconds = metadata.third?.div(1000L)?.toInt()
             )
+            _lyricsLookupState.value = LyricsLookupState(
+                phase = LyricsLookupPhase.SEARCHING,
+                searchedTitle = metadata.first
+            )
             val cached = lyricsCache.get(request)
-            val result = cached?.result ?: run {
-                _statusToast.value = "Searching lyrics for ${metadata.first}..."
-                try {
-                    lyricsProvider.search(request)?.also { lyricsCache.put(request, it) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+            val result = cached?.result ?: try {
+                lyricsProvider.search(request)?.also { lyricsCache.put(request, it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (lookupGeneration == lyricsLookupGeneration && _selectedSongTitle.value == fallbackTitle) {
+                    _lyricsLookupState.value = LyricsLookupState(
+                        phase = LyricsLookupPhase.ERROR,
+                        searchedTitle = metadata.first,
+                        detail = error.message
+                    )
                 }
+                return@launch
             }
             currentCoroutineContext().ensureActive()
             if (lookupGeneration != lyricsLookupGeneration || _selectedSongTitle.value != fallbackTitle) return@launch
             if (result == null) {
+                _lyricsLookupState.value = LyricsLookupState(
+                    phase = LyricsLookupPhase.NOT_FOUND,
+                    searchedTitle = metadata.first
+                )
                 _statusToast.value = "No matching lyrics found for ${metadata.first}. Manual import remains available."
                 return@launch
             }
             val content = result.syncedLyrics ?: result.plainLyrics
             if (content.isNullOrBlank()) {
+                _lyricsLookupState.value = LyricsLookupState(
+                    phase = LyricsLookupPhase.NOT_FOUND,
+                    searchedTitle = metadata.first
+                )
                 _statusToast.value = "A matching track was found, but no lyrics are available."
                 return@launch
             }
             runCatching { LyricFileParser.parse(content, metadata.third ?: 0L) }
                 .onSuccess { parsed ->
                     _lyrics.value = lyricsCorrectionStore.apply(fallbackTitle, _selectedArtist.value, parsed.lines)
+                    _lyricsLookupState.value = LyricsLookupState(
+                        phase = if (parsed.isTimestamped) LyricsLookupPhase.FOUND_SYNCED else LyricsLookupPhase.FOUND_UNSYNCED,
+                        searchedTitle = metadata.first,
+                        matchedTitle = result.title,
+                        matchedArtist = result.artist,
+                        provider = cached?.source ?: LyricsCache.SOURCE_LRCLIB,
+                        fromCache = cached != null
+                    )
                     _lyricOffsetMs.value = 0L
                     _lyricVerifyState.value = AiOperationState.Idle
                     val sourceLabel = cached?.source ?: LyricsCache.SOURCE_LRCLIB
@@ -439,7 +472,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         "Lyrics found for ${result.title}, but timestamps are unavailable. Timing is provisional, not verified ($sourceLabel${if (cached != null) ", cached" else ""})."
                     }
                 }
-                .onFailure {
+                .onFailure { error ->
+                    _lyricsLookupState.value = LyricsLookupState(
+                        phase = LyricsLookupPhase.ERROR,
+                        searchedTitle = metadata.first,
+                        detail = error.message
+                    )
                     _statusToast.value = "Lyrics were found, but could not be parsed. Manual import remains available."
                 }
         }
@@ -451,6 +489,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         invalidateLyricsLookup()
+        _lyricsLookupState.value = LyricsLookupState(phase = LyricsLookupPhase.IDLE)
         _selectedSongTitle.value = "Permitted Stream Track"
         _selectedArtist.value = "Licensed Stream"
         audioEngine.loadPermittedOnlineLink(url)
@@ -474,6 +513,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             .onSuccess { parsed ->
                 invalidateLyricsLookup()
                 _lyrics.value = lyricsCorrectionStore.apply(_selectedSongTitle.value, _selectedArtist.value, parsed.lines)
+                _lyricsLookupState.value = LyricsLookupState(phase = LyricsLookupPhase.IDLE)
                 _lyricOffsetMs.value = 0L
                 _lyricVerifyState.value = AiOperationState.Idle
                 _statusToast.value = if (parsed.isTimestamped) {
