@@ -46,6 +46,7 @@ import com.example.library.StorageStats
 import com.example.library.TrackCategory
 import com.example.library.TrackEntity
 import com.example.lyrics.BuiltInStudioSong
+import com.example.lyrics.LyricFileParser
 import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
@@ -373,6 +374,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setLyricViewMode(mode: LyricViewMode) {
         _lyricViewMode.value = mode
+    }
+
+    fun importLyricsText(content: String, fileName: String, durationMs: Long) {
+        runCatching { LyricFileParser.parse(content, durationMs) }
+            .onSuccess { parsed ->
+                _lyrics.value = parsed.lines
+                _lyricOffsetMs.value = 0L
+                _lyricVerifyState.value = AiOperationState.Idle
+                _statusToast.value = if (parsed.isTimestamped) {
+                    "Imported ${parsed.lines.size} timestamped lyric lines from $fileName."
+                } else {
+                    "Imported ${parsed.lines.size} lines from $fileName. Timing is estimated; sync the lyrics before recording."
+                }
+            }
+            .onFailure { error ->
+                _statusToast.value = "Lyrics import failed: ${error.message ?: "invalid file"}"
+            }
     }
 
     fun setLyricOffsetMs(offsetMs: Long) {
