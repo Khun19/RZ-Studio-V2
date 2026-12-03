@@ -111,7 +111,9 @@ object AutoProductionMixRenderer {
         vocalFile: File,
         backingFile: File,
         outputFile: File,
-        backingOffsetMs: Long = 0L
+        backingOffsetMs: Long = 0L,
+        vocalTrimDb: Double = 0.0,
+        backingTrimDb: Double = 0.0
     ): AutoProductionResult? {
         require(vocalFile.isFile && backingFile.isFile) { "Vocal or backing WAV file is missing." }
         val estimatedWorkingBytes = (vocalFile.length() + backingFile.length()) * 4L
@@ -122,7 +124,14 @@ object AutoProductionMixRenderer {
         val vocal = AutoProductionWavFiles.readMono(vocalFile) ?: return null
         val backingSource = AutoProductionWavFiles.readMono(backingFile) ?: return null
         val backing = resampleLinear(backingSource.first, backingSource.second, vocal.second)
-        val result = render(vocal.first, backing, vocal.second, backingOffsetMs)
+        val result = render(
+            vocal = vocal.first,
+            backing = backing,
+            sampleRateHz = vocal.second,
+            backingOffsetMs = backingOffsetMs,
+            vocalTrimDb = vocalTrimDb,
+            backingTrimDb = backingTrimDb
+        )
         AutoProductionWavFiles.writeMono(outputFile, result.samples, result.sampleRateHz)
         return result
     }
