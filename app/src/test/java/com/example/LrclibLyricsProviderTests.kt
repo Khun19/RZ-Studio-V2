@@ -54,4 +54,20 @@ class LrclibLyricsProviderTests {
         )
         assertTrue(score < 90)
     }
+
+    @Test
+    fun rejectsDifferentRecordingWhenDurationDiffersByMoreThanTwentyPercent() {
+        val candidate = LyricsSearchResult(
+            title = "Sample Song",
+            artist = "Sample Artist",
+            durationSeconds = 240,
+            syncedLyrics = "[00:01.00]Hello",
+            plainLyrics = null
+        )
+        val score = provider.scoreCandidate(
+            candidate,
+            LyricsSearchRequest("Sample Song", "Sample Artist", 180)
+        )
+        assertTrue(score < 60)
+    }
 }

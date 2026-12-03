@@ -27,14 +27,17 @@ object LyricFileParser {
             .toList()
 
         val timed = mutableListOf<Pair<Long, String>>()
-        lyricLines.forEach { line ->
+        lyricLines.forEach lineLoop@ { line ->
             val matches = timestamp.findAll(line).toList()
-            if (matches.isEmpty()) return@forEach
+            if (matches.isEmpty()) return@lineLoop
             val lyricText = line.substring(matches.last().range.last + 1).trim()
-            if (lyricText.isBlank()) return@forEach
-            matches.forEach { match ->
+            if (lyricText.isBlank()) return@lineLoop
+            matches.forEach matchLoop@ { match ->
                 val minutes = match.groupValues[1].toLong()
                 val seconds = match.groupValues[2].toLong()
+                // LRC seconds must be within a minute; malformed stamps must not be
+                // accepted as real karaoke timing.
+                if (seconds !in 0L..59L) return@matchLoop
                 val fractionText = match.groupValues[3]
                 val fractionMs = when (fractionText.length) {
                     1 -> fractionText.toLong() * 100L

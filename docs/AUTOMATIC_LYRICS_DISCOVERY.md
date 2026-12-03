@@ -11,6 +11,11 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 - Plain lyrics can be retrieved and displayed with provisional duration-based timing. This is explicitly labelled provisional and is not verified synchronization.
 - Lookup failure, no match, or malformed lyrics leaves manual import available.
 - Network calls run on `Dispatchers.IO` with finite connection/read timeouts.
+- Successful lyrics results are cached locally for 30 days using normalized title, artist, and a 10-second duration bucket; cache entries retain the provider label and fetch timestamp.
+- Cache data contains lyrics metadata/text only; source audio is not cached or uploaded by this feature.
+- New imports, demo-song selections, permitted-stream changes, manual lyric imports, and cover-version restores invalidate the previous lookup generation. Cancellation is propagated rather than being converted into a no-match result, preventing stale requests from overwriting a newer selection.
+- Users can edit the currently displayed lyric line. Corrections are re-tokenized for Myanmar syllable display and explicitly lose any prior AI-verified flag; editing text does not change timestamps. Corrections are persisted locally per normalized track title/artist and reapplied to matching timestamped lines when that track's lyrics are loaded again. This does not change the underlying LRC timestamps or prove singing-aware alignment.
+- Users can clear all locally cached lyrics metadata from the lyrics panel. The action does not delete source audio or the currently displayed lyric text.
 
 ## Important limitations / trust boundaries
 - Provider coverage is not complete. A no-result response is normal and must not be treated as an application failure.
@@ -25,7 +30,7 @@ When a user imports a local audio file, RZ Studio attempts a background lyrics l
 1. Add metadata extraction from audio tags (title, artist, duration) and use all available fields in matching.
 2. Add a second permitted lyrics provider behind the same `LyricsProvider` interface, subject to terms and privacy review.
 3. Implement a real singing-aware Myanmar forced-alignment engine, benchmarked against manually timed reference tracks.
-4. Add persistent cache with provider/source attribution and user correction controls.
+4. Validate the new user correction and cache-clear controls with UI/instrumentation tests and API31 device checks.
 5. Add API31 Redmi physical acceptance: imported track → lookup → correct song match → timestamped karaoke display → offline cache replay.
 
 ## Acceptance criteria

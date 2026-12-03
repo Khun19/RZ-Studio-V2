@@ -207,6 +207,64 @@ fun StudioScreen(
         found.coerceIn(0, (lyrics.size - 1).coerceAtLeast(0))
     }
 
+    var showEditLyricDialog by remember { mutableStateOf(false) }
+    var editedLyricText by remember { mutableStateOf("") }
+    var showClearLyricsCacheDialog by remember { mutableStateOf(false) }
+
+    if (showEditLyricDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditLyricDialog = false },
+            title = { Text(if (isBurmese) "လက်ရှိစာသား ပြင်ဆင်ရန်" else "Correct current lyric") },
+            text = {
+                OutlinedTextField(
+                    value = editedLyricText,
+                    onValueChange = { editedLyricText = it },
+                    modifier = Modifier.fillMaxWidth().testTag("lyric_correction_input"),
+                    label = { Text(if (isBurmese) "သီချင်းစာသား" else "Lyric text") },
+                    minLines = 2,
+                    maxLines = 5
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.updateLyricLineText(activeIdx, editedLyricText)
+                    showEditLyricDialog = false
+                }, enabled = editedLyricText.isNotBlank()) {
+                    Text(if (isBurmese) "သိမ်းမည်" else "Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditLyricDialog = false }) {
+                    Text(if (isBurmese) "မလုပ်တော့ပါ" else "Cancel")
+                }
+            }
+        )
+    }
+
+    if (showClearLyricsCacheDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearLyricsCacheDialog = false },
+            title = { Text(if (isBurmese) "Lyrics Cache ရှင်းမလား" else "Clear lyrics cache?") },
+            text = {
+                Text(
+                    if (isBurmese) "ဒီဖုန်းထဲတွင် သိမ်းထားသော Lyrics metadata များကိုသာ ဖျက်ပါမည်။ သီချင်းဖိုင်နှင့် လက်ရှိစာသားများ မဖျက်ပါ။"
+                    else "Only locally cached lyrics metadata will be removed. Audio files and the lyrics currently on screen will remain."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearLyricsCache()
+                    showClearLyricsCacheDialog = false
+                }) { Text(if (isBurmese) "ရှင်းလင်းမည်" else "Clear cache") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearLyricsCacheDialog = false }) {
+                    Text(if (isBurmese) "မလုပ်တော့ပါ" else "Cancel")
+                }
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
@@ -553,6 +611,28 @@ fun StudioScreen(
                     Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (isBurmese) "LRC / TXT သီချင်းစာသား ထည့်သွင်းရန်" else "Import LRC / TXT Lyrics")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            editedLyricText = lyrics.getOrNull(activeIdx)?.text.orEmpty()
+                            showEditLyricDialog = true
+                        },
+                        enabled = lyrics.isNotEmpty(),
+                        modifier = Modifier.weight(1f).testTag("edit_current_lyric_button")
+                    ) {
+                        Text(if (isBurmese) "စာသားပြင်ရန်" else "Edit current line")
+                    }
+                    OutlinedButton(
+                        onClick = { showClearLyricsCacheDialog = true },
+                        modifier = Modifier.weight(1f).testTag("clear_lyrics_cache_button")
+                    ) {
+                        Text(if (isBurmese) "Cache ရှင်းရန်" else "Clear cache")
+                    }
                 }
 
                 // Timing Offset Slider + AI Verify Button

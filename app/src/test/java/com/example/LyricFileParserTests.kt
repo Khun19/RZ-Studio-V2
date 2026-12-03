@@ -40,4 +40,12 @@ class LyricFileParserTests {
     fun rejectsEmptyLyrics() {
         LyricFileParser.parse("  \n ")
     }
+
+    @Test
+    fun malformedLrcSecondsAreNotAcceptedAsVerifiedTimestamps() {
+        val result = LyricFileParser.parse("[00:75.00]ဒီစာသား")
+        assertFalse(result.isTimestamped)
+        assertEquals("ဒီစာသား", result.lines.single().text)
+        assertTrue(result.warnings.isNotEmpty())
+    }
 }
