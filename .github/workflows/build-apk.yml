@@ -27,15 +27,6 @@ jobs:
           echo "Expected source SHA: $SOURCE_SHA"
           echo "Checked out source SHA: $ACTUAL_SHA"
           test "$ACTUAL_SHA" = "$SOURCE_SHA"
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Verify exact source head
-        run: |
-          ACTUAL_SHA="$(git rev-parse HEAD)"
-          echo "Expected source SHA: $SOURCE_SHA"
-          echo "Checked out source SHA: $ACTUAL_SHA"
-          test "$ACTUAL_SHA" = "$SOURCE_SHA"
 
       - name: Setup JDK
         uses: actions/setup-java@v4
@@ -118,6 +109,15 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify exact source head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source SHA: $SOURCE_SHA"
+          echo "Checked out source SHA: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
 
       - name: Setup JDK
         uses: actions/setup-java@v4
