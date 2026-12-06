@@ -59,9 +59,9 @@ class AudioEngineNativeSmokeTest {
         AudioEngine().use { engine ->
             assertEquals(0, engine.preparePlaybackSession())
 
-            // 500 ms of stereo PCM at 48 kHz. The callback must not consume it
-            // before armPlayback() accepts the complete pre-buffer threshold.
-            val prebufferSamples = 48_000
+            // 2 seconds of stereo PCM at 48 kHz. This gives the instrumentation
+            // thread enough time to capture a callback snapshot before the queue drains.
+            val prebufferSamples = 192_000
             val prebuffer = directPcm(prebufferSamples)
             repeat(prebufferSamples) { prebuffer.put(0.05f) }
             prebuffer.flip()
@@ -112,6 +112,19 @@ class AudioEngineNativeSmokeTest {
                 )
             } finally {
                 engine.stop()
+            }
+
+            // stop() snapshots negotiated stream properties and endpoint XRun
+            // counters before closing streams. Persist this second snapshot too.
+            val stopped = JSONObject(engine.diagnostics())
+            Log.i("AudioEngineNativeSmokeTest", "KARA001_STOPPED_EVIDENCE $stopped")
+            assertEquals(0L, stopped.getLong("captureDroppedFrames"))
+            assertEquals(0L, stopped.getLong("playbackUnderrunSamples"))
+            if (stopped.getBoolean("outputXRunSupported")) {
+                assertEquals(0L, stopped.getLong("outputXRunCount"))
+            }
+            if (stopped.getBoolean("inputXRunSupported")) {
+                assertEquals(0L, stopped.getLong("inputXRunCount"))
             }
         }
     }
