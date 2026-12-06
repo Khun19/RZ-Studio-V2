@@ -107,4 +107,23 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: gradle connectedDebugAndroidTest
+          script: |
+            set +e
+            gradle connectedDebugAndroidTest
+            TEST_EXIT=$?
+            mkdir -p audio-evidence
+            adb logcat -d -v threadtime > "audio-evidence/api-${{ matrix.api-level }}-logcat.txt"
+            adb logcat -d -v threadtime -s AudioEngineNativeSmokeTest:I RZAudioEngine:V > "audio-evidence/api-${{ matrix.api-level }}-audio-logcat.txt"
+            adb shell dumpsys media.audio_flinger > "audio-evidence/api-${{ matrix.api-level }}-audio-flinger.txt" 2>&1
+            adb shell getprop > "audio-evidence/api-${{ matrix.api-level }}-device-properties.txt"
+            printf '{"api_level":%s,"instrumentation_exit":%s,"source_sha":"%s"}\n' "${{ matrix.api-level }}" "$TEST_EXIT" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
+            exit "$TEST_EXIT"
+
+      - name: Upload Oboe runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RZ-Studio-V2-oboe-runtime-api-${{ matrix.api-level }}
+          path: audio-evidence/
+          if-no-files-found: warn
+          retention-days: 14
