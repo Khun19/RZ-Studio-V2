@@ -2,7 +2,7 @@ name: RZ Studio V2 Android Build
 
 on:
   push:
-    branches: [main, integration/oboe-engine]
+    branches: [main]
   pull_request:
     branches: [main, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety]
   workflow_dispatch:
@@ -130,10 +130,10 @@ jobs:
             sudo udevadm control --reload-rules
             sudo udevadm trigger --name-match=kvm
           fi
-          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-            echo "KVM acceleration is available."
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] && emulator -accel-check; then
+            echo "KVM acceleration is available and verified."
           else
-            echo "::warning::KVM is unavailable; emulator will use slow TCG software acceleration."
+            echo "::warning::KVM is unavailable or failed its acceleration check; emulator will use TCG software acceleration."
             echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
           fi
 
