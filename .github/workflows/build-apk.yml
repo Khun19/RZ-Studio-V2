@@ -39,8 +39,26 @@ jobs:
       - name: Create temporary debug keystore
         run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest
+      - name: Run unit tests (retry transient Robolectric downloads)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            gradle testDebugUnitTest --stacktrace 2>&1 | tee "unit-test-attempt-${attempt}.log"
+            test_exit=${PIPESTATUS[0]}
+            set -e
+            if [ "$test_exit" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eqi 'MavenArtifactFetcher|java.io.IOException|Could not GET|Read timed out|Connection reset' "unit-test-attempt-${attempt}.log"; then
+              exit "$test_exit"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient Robolectric artifact download failure; retrying (attempt $((attempt + 1))/3)."
+              sleep $((attempt * 15))
+            fi
+          done
+          exit 1
 
       - name: Build debug APK
         run: gradle assembleDebug
@@ -98,25 +116,46 @@ jobs:
       - name: Create temporary debug keystore
         run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Enable KVM for Android Emulator
+        shell: bash
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM acceleration is available."
+          else
+            echo "::warning::KVM is unavailable; emulator will use slow TCG software acceleration."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Initialize Oboe runtime evidence
+        shell: bash
+        run: |
+          mkdir -p audio-evidence
+          printf '{"api_level":%s,"status":"NOT_RUN","source_sha":"%s"}\n' "${{ matrix.api-level }}" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
+
       - name: Run Oboe instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: auto
           disable-animations: true
           script: |
             set +e
-            gradle connectedDebugAndroidTest
+            gradle connectedDebugAndroidTest --stacktrace
             TEST_EXIT=$?
-            mkdir -p audio-evidence
-            adb logcat -d -v threadtime > "audio-evidence/api-${{ matrix.api-level }}-logcat.txt"
-            adb logcat -d -v threadtime -s AudioEngineNativeSmokeTest:I RZAudioEngine:V > "audio-evidence/api-${{ matrix.api-level }}-audio-logcat.txt"
-            adb shell dumpsys media.audio_flinger > "audio-evidence/api-${{ matrix.api-level }}-audio-flinger.txt" 2>&1
-            adb shell getprop > "audio-evidence/api-${{ matrix.api-level }}-device-properties.txt"
-            printf '{"api_level":%s,"instrumentation_exit":%s,"source_sha":"%s"}\n' "${{ matrix.api-level }}" "$TEST_EXIT" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
+            adb logcat -d -v threadtime > "audio-evidence/api-${{ matrix.api-level }}-logcat.txt" 2>&1 || true
+            adb logcat -d -v threadtime -s AudioEngineNativeSmokeTest:I RZAudioEngine:V > "audio-evidence/api-${{ matrix.api-level }}-audio-logcat.txt" 2>&1 || true
+            adb shell dumpsys media.audio_flinger > "audio-evidence/api-${{ matrix.api-level }}-audio-flinger.txt" 2>&1 || true
+            adb shell getprop > "audio-evidence/api-${{ matrix.api-level }}-device-properties.txt" 2>&1 || true
+            if [ "$TEST_EXIT" -eq 0 ]; then TEST_STATUS="PASS"; else TEST_STATUS="FAIL"; fi
+            printf '{"api_level":%s,"status":"%s","instrumentation_exit":%s,"source_sha":"%s"}\n' "${{ matrix.api-level }}" "$TEST_STATUS" "$TEST_EXIT" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
             exit "$TEST_EXIT"
 
       - name: Upload Oboe runtime evidence
