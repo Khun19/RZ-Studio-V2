@@ -145,6 +145,8 @@ jobs:
 
       - name: Run Oboe instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          API_LEVEL: ${{ matrix.api-level }}
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
@@ -152,23 +154,16 @@ jobs:
           emulator-boot-timeout: 900
           disable-linux-hw-accel: auto
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew connectedDebugAndroidTest --stacktrace
-            TEST_EXIT=$?
-            adb logcat -d -v threadtime > "audio-evidence/api-${{ matrix.api-level }}-logcat.txt" 2>&1 || true
-            adb logcat -d -v threadtime -s AudioEngineNativeSmokeTest:I RZAudioEngine:V > "audio-evidence/api-${{ matrix.api-level }}-audio-logcat.txt" 2>&1 || true
-            adb shell dumpsys media.audio_flinger > "audio-evidence/api-${{ matrix.api-level }}-audio-flinger.txt" 2>&1 || true
-            adb shell getprop > "audio-evidence/api-${{ matrix.api-level }}-device-properties.txt" 2>&1 || true
-            if [ "$TEST_EXIT" -eq 0 ]; then TEST_STATUS="PASS"; else TEST_STATUS="FAIL"; fi
-            printf '{"api_level":%s,"status":"%s","instrumentation_exit":%s,"source_sha":"%s"}\n' "${{ matrix.api-level }}" "$TEST_STATUS" "$TEST_EXIT" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
-            exit "$TEST_EXIT"
+          script: bash .github/scripts/run-oboe-instrumentation.sh
 
       - name: Upload Oboe runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: RZ-Studio-V2-oboe-runtime-api-${{ matrix.api-level }}
-          path: audio-evidence/
+          path: |
+            audio-evidence/
+            app/build/outputs/androidTest-results/connected/debug/
+            app/build/reports/androidTests/connected/debug/
           if-no-files-found: warn
           retention-days: 14
