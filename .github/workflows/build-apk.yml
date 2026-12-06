@@ -13,9 +13,29 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify exact source head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source SHA: $SOURCE_SHA"
+          echo "Checked out source SHA: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify exact source head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source SHA: $SOURCE_SHA"
+          echo "Checked out source SHA: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
 
       - name: Setup JDK
         uses: actions/setup-java@v4
@@ -72,7 +92,7 @@ jobs:
           test -f "$APK"
           sha256sum "$APK" > apk-sha256.txt
           printf '{"status":"BUILD_PASS","source_sha":"%s","apk_sha256":"%s"}\n' \
-            "$GITHUB_SHA" "$(sha256sum "$APK" | cut -d ' ' -f 1)" \
+            "$SOURCE_SHA" "$(sha256sum "$APK" | cut -d ' ' -f 1)" \
             > build-evidence.json
 
       - name: Upload APK and evidence
@@ -89,6 +109,8 @@ jobs:
   oboe-instrumentation:
     name: Oboe PCM lifecycle and capture-frame alignment (API ${{ matrix.api-level }})
     runs-on: ubuntu-latest
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -141,7 +163,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p audio-evidence
-          printf '{"api_level":%s,"status":"NOT_RUN","source_sha":"%s"}\n' "${{ matrix.api-level }}" "$GITHUB_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
+          printf '{"api_level":%s,"status":"NOT_RUN","source_sha":"%s"}\n' "${{ matrix.api-level }}" "$SOURCE_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
 
       - name: Run Oboe instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2

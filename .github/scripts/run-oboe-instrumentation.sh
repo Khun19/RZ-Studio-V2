@@ -3,7 +3,7 @@
 # Keep test execution, exit-code capture, and evidence collection in one shell.
 set +e
 : "${API_LEVEL:?API_LEVEL must be set by the CI matrix}"
-: "${GITHUB_SHA:?GITHUB_SHA must be set by GitHub Actions}"
+: "${SOURCE_SHA:?SOURCE_SHA must be set by GitHub Actions}"
 
 mkdir -p audio-evidence
 ./gradlew connectedDebugAndroidTest --stacktrace
@@ -19,5 +19,5 @@ if [ "$TEST_EXIT" -eq 0 ]; then
 else
   TEST_STATUS="FAIL"
 fi
-printf '{"api_level":%s,"status":"%s","instrumentation_exit":%s,"source_sha":"%s"}\n' "$API_LEVEL" "$TEST_STATUS" "$TEST_EXIT" "$GITHUB_SHA" > "audio-evidence/api-${API_LEVEL}-summary.json"
+printf '{"api_level":%s,"status":"%s","instrumentation_exit":%s,"source_sha":"%s"}\n' "$API_LEVEL" "$TEST_STATUS" "$TEST_EXIT" "$SOURCE_SHA" > "audio-evidence/api-${API_LEVEL}-summary.json"
 exit "$TEST_EXIT"
