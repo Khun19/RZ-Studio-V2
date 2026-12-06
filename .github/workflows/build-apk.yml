@@ -31,10 +31,13 @@ jobs:
       - name: Install Android and native build packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Install Gradle
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+
+      - name: Validate pinned Gradle Wrapper
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
 
       - name: Create temporary debug keystore
         run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -44,7 +47,7 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             set +e
-            gradle testDebugUnitTest --stacktrace 2>&1 | tee "unit-test-attempt-${attempt}.log"
+            ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee "unit-test-attempt-${attempt}.log"
             test_exit=${PIPESTATUS[0]}
             set -e
             if [ "$test_exit" -eq 0 ]; then
@@ -61,7 +64,7 @@ jobs:
           exit 1
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: ./gradlew assembleDebug
 
       - name: Generate SHA256 evidence
         run: |
@@ -108,10 +111,13 @@ jobs:
       - name: Install native build packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Install Gradle
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+
+      - name: Validate pinned Gradle Wrapper
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
 
       - name: Create temporary debug keystore
         run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -148,7 +154,7 @@ jobs:
           disable-animations: true
           script: |
             set +e
-            gradle connectedDebugAndroidTest --stacktrace
+            ./gradlew connectedDebugAndroidTest --stacktrace
             TEST_EXIT=$?
             adb logcat -d -v threadtime > "audio-evidence/api-${{ matrix.api-level }}-logcat.txt" 2>&1 || true
             adb logcat -d -v threadtime -s AudioEngineNativeSmokeTest:I RZAudioEngine:V > "audio-evidence/api-${{ matrix.api-level }}-audio-logcat.txt" 2>&1 || true
