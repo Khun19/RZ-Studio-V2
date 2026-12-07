@@ -169,6 +169,7 @@ class CloudAiService(private val context: Context) {
                 appendLine("Verify spelling, Unicode syllable integrity, and singing phrasing for song: '$songTitle'.")
                 appendLine("Flag any ambiguous transliterations or rare Myanmar words with isUncertain=true and confidence < 0.78.")
                 appendLine("Respond in ${if (isBurmeseUi) "Burmese for summary/suggestions while preserving original song script" else "English for summary/suggestions while preserving original song script"}.")
+                appendLine("Return JSON keys: summary; lines[] with lineIndex, correctedText, words[] containing word, confidence, isUncertain, suggestion.")
                 lines.forEachIndexed { idx, line ->
                     appendLine("[$idx] (${line.startMs}ms): ${line.text}")
                 }
@@ -269,6 +270,7 @@ class CloudAiService(private val context: Context) {
                 appendLine("Current Tempo: $baseBpm BPM. Current Key: $baseKey. Key Request Mode: ${keyMode.labelEn}.")
                 appendLine("If Key Request Mode is AI Recommendation, suggest the most singable key and BPM.")
                 appendLine("Language for narrative text: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
+                appendLine("Return JSON keys: recommendedKey, recommendedBpm, arrangementSummary, instrumentRoles[], vocalMixNotes.")
             }
 
             val raw = withTimeout(60_000L) {
@@ -364,6 +366,7 @@ class CloudAiService(private val context: Context) {
                 appendLine("Metrics: average pitch deviation = ${avgCentsOff} cents, peak level = ${peakDb} dBFS, average timing drift = ${timingDriftMs} ms.")
                 appendLine("Return 2 to 4 concrete timestamped issues with practical, voice-preserving fixes.")
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
+                appendLine("Return JSON keys: overallDiagnosis; issues[] with timestampSec, errorType, severity, description, proposedFix.")
             }
 
             val raw = withTimeout(60_000L) {
@@ -475,6 +478,7 @@ class CloudAiService(private val context: Context) {
                 appendLine("Current scores (0-100): Overall=${scorecard.overallScore}, Pitch=${scorecard.pitchScore}, Timing=${scorecard.timingScore}, Rhythm=${scorecard.rhythmScore}, VoiceQuality=${scorecard.voiceQualityScore}.")
                 appendLine("Recent history: $historyTrend")
                 appendLine("Give 3 concise, practical singing technique tips. Do NOT suggest a separate curriculum or exercise course.")
+                appendLine("Return JSON keys: headline, tips[].")
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
             }
 
