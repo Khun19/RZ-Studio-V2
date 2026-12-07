@@ -8,7 +8,7 @@ RZ Studio V2 is an Android music, karaoke, and vocal-recording studio. Its inten
 - **Cloud AI** — use the saved Gemini API key when present, otherwise Firebase AI Logic. Requires network access, valid provider configuration, and task-level user consent; cloud failures are shown rather than silently switching modes.
 - **Local Only** — do not send AI-task content to a cloud provider; use available on-device processing and local features.
 
-Cloud AI availability depends on provider configuration and implementation status. The current source includes Firebase AI Logic integration and on-device fallback methods. A user-managed Gemini API-key settings flow is a separate capability and must not be considered available until it is implemented and tested.
+Cloud AI availability depends on provider configuration, network access, model availability, and explicit consent. The source includes a Gemini API settings screen, Firebase AI Logic provider, and supported on-device fallbacks; these paths still require CI and runtime validation before release.
 
 ## Main product capabilities
 
