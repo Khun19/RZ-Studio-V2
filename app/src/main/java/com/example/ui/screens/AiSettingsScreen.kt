@@ -47,7 +47,7 @@ fun AiSettingsScreen(language: AppLanguage) {
     val store = remember { GeminiApiKeyStore(context) }
     val prefs = remember { context.getSharedPreferences("rz_ai_settings", 0) }
     var apiKey by remember { mutableStateOf("") }
-    var model by rememberSaveable { mutableStateOf("gemini-2.5-flash") }
+    var model by rememberSaveable { mutableStateOf("gemini-4-carbon") }
     var hasSavedKey by remember { mutableStateOf(store.hasKey()) }
     var mode by remember {
         mutableStateOf(AiMode.entries.firstOrNull { it.storageValue == prefs.getString("mode", "auto") } ?: AiMode.AUTO)
