@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object GeminiApiConnectionTester {
-    fun test(apiKey: String, model: String = "gemini-2.5-flash"): Result<String> = runCatching {
+    fun test(apiKey: String, model: String = "gemini-4-carbon"): Result<String> = runCatching {
         val text = request(apiKey, model, "Reply with OK only.", jsonResponse = false)
         check(text.isNotBlank()) { "Gemini returned an empty response." }
         "Connected: $model"
@@ -17,7 +17,7 @@ object GeminiApiConnectionTester {
         val key = GeminiApiKeyStore(context).read()
             ?: throw IllegalStateException("No Gemini API key is configured.")
         val model = context.getSharedPreferences("rz_ai_settings", Context.MODE_PRIVATE)
-            .getString("model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
+            .getString("model", "gemini-4-carbon") ?: "gemini-4-carbon"
         return request(key, model, "$prompt\nReturn only valid JSON matching the requested fields.", jsonResponse = true)
     }
 
