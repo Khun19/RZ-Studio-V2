@@ -12,6 +12,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <time.h>
 #include <vector>
 
 namespace {
@@ -327,8 +328,10 @@ private:
             << ",\"playbackUnderrunSamples\":" << (mDiagnosticMode.load() ? "null" : std::to_string(mPlaybackUnderrun.load()))
             << ",\"playbackQueueSamples\":" << (mDiagnosticMode.load() ? "null" : std::to_string(mPlaybackRing.availableToRead()))
             << ",\"captureQueueSamples\":" << (mDiagnosticMode.load() ? "null" : std::to_string(mCaptureRing.availableToRead()))
-            << ",\"lastError\":" << mLastError.load()
-            << "}";
+            << ",\"lastError\":" << mLastError.load();
+        appendHardwareTimestampJson(out, "input", mInputStream);
+        appendHardwareTimestampJson(out, "output", mOutputStream);
+        out << "}";
         return out.str();
     }
 
@@ -350,6 +353,25 @@ private:
         if (!stream || !stream->isXRunCountSupported()) return "null";
         const auto result = stream->getXRunCount();
         return result ? std::to_string(result.value()) : "null";
+    }
+
+    static void appendHardwareTimestampJson(
+            std::ostringstream &out,
+            const char *prefix,
+            const std::shared_ptr<oboe::AudioStream> &stream) {
+        const auto timestamp = stream
+            ? stream->getTimestamp(CLOCK_MONOTONIC)
+            : oboe::ResultWithValue<oboe::FrameTimestamp>(oboe::Result::ErrorClosed);
+        out << ",\"" << prefix << "HardwareTimestampAvailable\":"
+            << (timestamp ? "true" : "false");
+        if (timestamp) {
+            const auto value = timestamp.value();
+            out << ",\"" << prefix << "HardwareFramePosition\":" << value.position
+                << ",\"" << prefix << "HardwareTimestampMonotonicNs\":" << value.timestamp;
+        } else {
+            out << ",\"" << prefix << "HardwareFramePosition\":null"
+                << ",\"" << prefix << "HardwareTimestampMonotonicNs\":null";
+        }
     }
 
     void recordCallbackDuration(uint64_t durationUs) noexcept {
