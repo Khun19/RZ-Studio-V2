@@ -78,9 +78,9 @@ The repository includes Android build and test workflows. Check the **Actions** 
 
 - The current source includes Firebase AI Logic integration; Firebase project configuration and App Check requirements depend on the selected Firebase setup.
 - Do not commit API keys, Firebase service-account credentials, signing keys, passwords, or debug tokens.
-- A future user-managed Gemini API-key option must store credentials using Android Keystore-backed encryption, redact secrets from logs, and provide add/test/replace/remove controls.
-- Never assume an API key is protected merely because it is stored in app preferences or BuildConfig. A key embedded in an APK can be extracted.
-- Cloud requests must be opt-in, disclose network/data use and possible provider charges, and provide a Local Only mode.
+- The AI Settings screen supports adding, testing, replacing, and removing a user-managed Gemini API key. The key is encrypted with an Android Keystore AES-GCM key; AI cloud operations use this configured Gemini API when present, otherwise they use the existing Firebase AI Logic integration.
+- Never assume an API key is protected merely because it is stored in app preferences or BuildConfig. A key used by a client app can still be extracted from a compromised runtime; a controlled backend is recommended for production-grade secret protection.
+- Cloud requests remain behind explicit task-level consent, disclose network/data use and possible provider charges, and provide a Local Only mode that bypasses cloud AI operations.
 - Local fallback behavior must be clearly distinguished from cloud-generated results.
 
 ## Development status
