@@ -68,4 +68,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Include t
 
 ## License
 
-No open-source license has been selected for this repository yet. Until a license is added by the owner, do not assume that public visibility grants permission to reuse, modify, or redistribute the source code.
+This project is intended to be released under the Apache License 2.0. See [LICENSE](LICENSE) for the license text. The license applies only to material that the project contributors are authorized to license; third-party libraries, fonts, artwork, music, trademarks, and other assets may have separate terms. Do not assume that the RZ Studio name or logo is licensed for reuse.
