@@ -74,7 +74,15 @@ class LongDurationPcmSynchronizationTest {
                 var maxQueueSamples = afterStart.getInt("playbackQueueSamples")
                 var observedQueueConsumption = false
 
-                while (SystemClock.elapsedRealtimeNanos() < endElapsedNs) {
+                // Keep servicing the final scheduled boundary after the nominal end.
+                // The old duration-only condition exited just before the 300s sample
+                // could be recorded, producing 9/10 intervals and a false API 35 failure.
+                val expectedIntervalCount = durationSeconds / SAMPLE_INTERVAL_SECONDS
+                val completionDeadlineNs = endElapsedNs +
+                    SAMPLE_COMPLETION_GRACE_SECONDS * NANOS_PER_SECOND
+                while (samples.length() < expectedIntervalCount &&
+                    SystemClock.elapsedRealtimeNanos() < completionDeadlineNs
+                ) {
                     var current = JSONObject(engine.diagnostics())
                     assertTrue("Engine stopped during real-queue run", current.getBoolean("running"))
                     assertEquals("Native engine error", 0, current.getInt("lastError"))
@@ -256,6 +264,7 @@ class LongDurationPcmSynchronizationTest {
         private const val REFILL_LOW_WATER_SAMPLES = 48_000
         private const val CAPTURE_DRAIN_SAMPLES = 4_096
         private const val TIMESTAMP_WARMUP_TIMEOUT_MS = 10_000L
+        private const val SAMPLE_COMPLETION_GRACE_SECONDS = 15.0
         private const val NANOS_PER_SECOND = 1_000_000_000.0
     }
 }
