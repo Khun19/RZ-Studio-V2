@@ -549,11 +549,11 @@ class CloudAiService(private val context: Context) {
         prompt: String,
         firebaseFallback: suspend () -> String
     ): String {
-        val configuredKey = runCatching { GeminiApiKeyStore(context).read() }.getOrNull()
-        return if (configuredKey.isNullOrBlank()) {
-            firebaseFallback()
-        } else {
+        val keyStore = GeminiApiKeyStore(context)
+        return if (keyStore.hasKey()) {
             GeminiApiConnectionTester.generateJson(context, prompt)
+        } else {
+            firebaseFallback()
         }
     }
 
