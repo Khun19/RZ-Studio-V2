@@ -174,10 +174,12 @@ class CloudAiService(private val context: Context) {
                 }
             }
 
-            val response = withTimeout(60_000L) {
-                lyricModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    lyricModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val raw = response.text ?: return@withContext Result.failure(IllegalStateException("Empty model response."))
             val json = JSONObject(raw)
             val summary = json.optString("summary", "Lyrics verified.")
             val arr = json.optJSONArray("lines")
@@ -269,10 +271,13 @@ class CloudAiService(private val context: Context) {
                 appendLine("Language for narrative text: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
             }
 
-            val response = withTimeout(60_000L) {
-                coverModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    coverModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val rolesArray = json.optJSONArray("instrumentRoles")
             val roles = if (rolesArray != null) {
                 (0 until rolesArray.length()).map { rolesArray.getString(it) }
@@ -361,10 +366,13 @@ class CloudAiService(private val context: Context) {
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
             }
 
-            val response = withTimeout(60_000L) {
-                vocalErrorModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    vocalErrorModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val diagnosis = json.optString("overallDiagnosis", "")
             val arr = json.optJSONArray("issues")
             val issues = if (arr != null) {
@@ -470,10 +478,13 @@ class CloudAiService(private val context: Context) {
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
             }
 
-            val response = withTimeout(60_000L) {
-                coachModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    coachModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val headline = json.optString("headline", "")
             val tipsArr = json.optJSONArray("tips")
             val tips = if (tipsArr != null) {
@@ -532,6 +543,18 @@ class CloudAiService(private val context: Context) {
             "On-Device Vocal Summary: ${scorecard.overallScore}/100"
         }
         return headline to tips
+    }
+
+    private suspend fun generateCloudJson(
+        prompt: String,
+        firebaseFallback: suspend () -> String
+    ): String {
+        val configuredKey = runCatching { GeminiApiKeyStore(context).read() }.getOrNull()
+        return if (configuredKey.isNullOrBlank()) {
+            firebaseFallback()
+        } else {
+            GeminiApiConnectionTester.generateJson(context, prompt)
+        }
     }
 
     private fun createTempCloudPayload(name: String, content: String): File {
