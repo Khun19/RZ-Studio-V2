@@ -363,7 +363,9 @@ private:
             ? stream->getTimestamp(CLOCK_MONOTONIC)
             : oboe::ResultWithValue<oboe::FrameTimestamp>(oboe::Result::ErrorClosed);
         out << ",\"" << prefix << "HardwareTimestampAvailable\":"
-            << (timestamp ? "true" : "false");
+            << (timestamp ? "true" : "false")
+            << ",\"" << prefix << "HardwareTimestampResultCode\":"
+            << static_cast<int>(timestamp.error());
         if (timestamp) {
             const auto value = timestamp.value();
             out << ",\"" << prefix << "HardwareFramePosition\":" << value.position
