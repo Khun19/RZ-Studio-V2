@@ -14,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.math.abs
 
 /**
  * Full-duplex long-duration test using the real bounded PCM queues.
@@ -62,15 +61,34 @@ class LongDurationPcmSynchronizationTest {
                 val startElapsedNs = SystemClock.elapsedRealtimeNanos()
                 val endElapsedNs = startElapsedNs + durationSeconds * NANOS_PER_SECOND
                 var nextSampleNs = startElapsedNs + SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
+                var nextClockSampleNs = startElapsedNs + CLOCK_SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
+                var latestClockSnapshot = initialSnapshot
+                val inputWindowRate = HardwareClockRateEstimator(WINDOW_SAMPLE_COUNT)
+                val outputWindowRate = HardwareClockRateEstimator(WINDOW_SAMPLE_COUNT)
+                val inputCumulativeRate = HardwareClockRateEstimator()
+                val outputCumulativeRate = HardwareClockRateEstimator()
+                fun addClockSample(snapshot: JSONObject) {
+                    inputWindowRate.add(snapshot.getLong("inputHardwareFramePosition"), snapshot.getLong("inputHardwareTimestampMonotonicNs"))
+                    outputWindowRate.add(snapshot.getLong("outputHardwareFramePosition"), snapshot.getLong("outputHardwareTimestampMonotonicNs"))
+                    inputCumulativeRate.add(snapshot.getLong("inputHardwareFramePosition"), snapshot.getLong("inputHardwareTimestampMonotonicNs"))
+                    outputCumulativeRate.add(snapshot.getLong("outputHardwareFramePosition"), snapshot.getLong("outputHardwareTimestampMonotonicNs"))
+                }
+                addClockSample(initialSnapshot)
+                var lastSampleInputPosition = initialSnapshot.getLong("inputHardwareFramePosition")
+                var lastSampleOutputPosition = initialSnapshot.getLong("outputHardwareFramePosition")
+                var lastSampleInputTimestamp = initialSnapshot.getLong("inputHardwareTimestampMonotonicNs")
+                var lastSampleOutputTimestamp = initialSnapshot.getLong("outputHardwareTimestampMonotonicNs")
                 var previousElapsedNs = startElapsedNs
                 var previousCaptured = initialSnapshot.getLong("capturedFrames")
                 var previousPlayed = initialSnapshot.getLong("playedFrames")
                 var previousCallbacks = initialSnapshot.getLong("callbacks")
-                var previousInputPosition = initialSnapshot.getLong("inputHardwareFramePosition")
-                var previousOutputPosition = initialSnapshot.getLong("outputHardwareFramePosition")
-                var previousInputTimestamp = initialSnapshot.getLong("inputHardwareTimestampMonotonicNs")
-                var previousOutputTimestamp = initialSnapshot.getLong("outputHardwareTimestampMonotonicNs")
+                var previousIntervalInputPosition = lastSampleInputPosition
+                var previousIntervalOutputPosition = lastSampleOutputPosition
+                var previousIntervalInputTimestamp = lastSampleInputTimestamp
+                var previousIntervalOutputTimestamp = lastSampleOutputTimestamp
                 var maxIntervalDriftPpm = 0.0
+                var maxRawIntervalDriftPpm = 0.0
+                var maxCumulativeDriftPpm = 0.0
                 var maxQueueSamples = afterStart.getInt("playbackQueueSamples")
                 var observedQueueConsumption = false
 
@@ -110,8 +128,26 @@ class LongDurationPcmSynchronizationTest {
                     maxQueueSamples = maxOf(maxQueueSamples, current.getInt("playbackQueueSamples"))
 
                     val nowNs = SystemClock.elapsedRealtimeNanos()
+                    if (nowNs >= nextClockSampleNs) {
+                        val clockSnapshot = awaitTimestampedSnapshot(engine)
+                        val inputPosition = clockSnapshot.getLong("inputHardwareFramePosition")
+                        val outputPosition = clockSnapshot.getLong("outputHardwareFramePosition")
+                        val inputTimestamp = clockSnapshot.getLong("inputHardwareTimestampMonotonicNs")
+                        val outputTimestamp = clockSnapshot.getLong("outputHardwareTimestampMonotonicNs")
+                        assertTrue("Input hardware frame position regressed", inputPosition > lastSampleInputPosition)
+                        assertTrue("Output hardware frame position regressed", outputPosition > lastSampleOutputPosition)
+                        assertTrue("Input hardware timestamp did not advance", inputTimestamp > lastSampleInputTimestamp)
+                        assertTrue("Output hardware timestamp did not advance", outputTimestamp > lastSampleOutputTimestamp)
+                        addClockSample(clockSnapshot)
+                        latestClockSnapshot = clockSnapshot
+                        lastSampleInputPosition = inputPosition
+                        lastSampleOutputPosition = outputPosition
+                        lastSampleInputTimestamp = inputTimestamp
+                        lastSampleOutputTimestamp = outputTimestamp
+                        while (nextClockSampleNs <= nowNs) nextClockSampleNs += CLOCK_SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
+                    }
                     if (nowNs >= nextSampleNs || nowNs >= endElapsedNs) {
-                        val snapshot = awaitTimestampedSnapshot(engine)
+                        val snapshot = latestClockSnapshot
                         val capturedFrames = snapshot.getLong("capturedFrames")
                         val playedFrames = snapshot.getLong("playedFrames")
                         val callbacks = snapshot.getLong("callbacks")
@@ -123,18 +159,18 @@ class LongDurationPcmSynchronizationTest {
                         val outputPosition = snapshot.getLong("outputHardwareFramePosition")
                         val inputTimestamp = snapshot.getLong("inputHardwareTimestampMonotonicNs")
                         val outputTimestamp = snapshot.getLong("outputHardwareTimestampMonotonicNs")
-                        assertTrue("Input hardware frame position regressed", inputPosition > previousInputPosition)
-                        assertTrue("Output hardware frame position regressed", outputPosition > previousOutputPosition)
-                        assertTrue("Input hardware timestamp did not advance", inputTimestamp > previousInputTimestamp)
-                        assertTrue("Output hardware timestamp did not advance", outputTimestamp > previousOutputTimestamp)
-
-                        val inputRateHz = (inputPosition - previousInputPosition).toDouble() *
-                            NANOS_PER_SECOND / (inputTimestamp - previousInputTimestamp)
-                        val outputRateHz = (outputPosition - previousOutputPosition).toDouble() *
-                            NANOS_PER_SECOND / (outputTimestamp - previousOutputTimestamp)
-                        val intervalDriftPpm = abs(inputRateHz - outputRateHz) /
-                            ((inputRateHz + outputRateHz) / 2.0) * 1_000_000.0
+                        val inputRateHz = inputWindowRate.rateHz() ?: throw AssertionError("Insufficient input timestamp samples")
+                        val outputRateHz = outputWindowRate.rateHz() ?: throw AssertionError("Insufficient output timestamp samples")
+                        val intervalDriftPpm = HardwareClockRateEstimator.driftPpm(inputRateHz, outputRateHz)
+                        val cumulativeInputRateHz = inputCumulativeRate.rateHz() ?: throw AssertionError("Insufficient cumulative input samples")
+                        val cumulativeOutputRateHz = outputCumulativeRate.rateHz() ?: throw AssertionError("Insufficient cumulative output samples")
+                        val cumulativeDriftPpm = HardwareClockRateEstimator.driftPpm(cumulativeInputRateHz, cumulativeOutputRateHz)
+                        val rawInputRateHz = (inputPosition - previousIntervalInputPosition).toDouble() * NANOS_PER_SECOND / (inputTimestamp - previousIntervalInputTimestamp)
+                        val rawOutputRateHz = (outputPosition - previousIntervalOutputPosition).toDouble() * NANOS_PER_SECOND / (outputTimestamp - previousIntervalOutputTimestamp)
+                        val rawIntervalDriftPpm = HardwareClockRateEstimator.driftPpm(rawInputRateHz, rawOutputRateHz)
                         maxIntervalDriftPpm = maxOf(maxIntervalDriftPpm, intervalDriftPpm)
+                        maxRawIntervalDriftPpm = maxOf(maxRawIntervalDriftPpm, rawIntervalDriftPpm)
+                        maxCumulativeDriftPpm = maxOf(maxCumulativeDriftPpm, cumulativeDriftPpm)
 
                         val intervalElapsedSeconds = (nowNs - previousElapsedNs).toDouble() /
                             NANOS_PER_SECOND
@@ -143,11 +179,18 @@ class LongDurationPcmSynchronizationTest {
                             .put("captureFrameDelta", capturedFrames - previousCaptured)
                             .put("playbackFrameDelta", playedFrames - previousPlayed)
                             .put("callbackDelta", callbacks - previousCallbacks)
-                            .put("inputHardwareFrameDelta", inputPosition - previousInputPosition)
-                            .put("outputHardwareFrameDelta", outputPosition - previousOutputPosition)
-                            .put("inputHardwareRateHz", inputRateHz)
-                            .put("outputHardwareRateHz", outputRateHz)
-                            .put("driftPpm", intervalDriftPpm)
+                            .put("inputHardwareFrameDelta", inputPosition - previousIntervalInputPosition)
+                            .put("outputHardwareFrameDelta", outputPosition - previousIntervalOutputPosition)
+                            .put("inputHardwareRateHzRegression", inputRateHz)
+                            .put("outputHardwareRateHzRegression", outputRateHz)
+                            .put("regressionDriftPpm", intervalDriftPpm)
+                            .put("rawInputHardwareRateHz", rawInputRateHz)
+                            .put("rawOutputHardwareRateHz", rawOutputRateHz)
+                            .put("rawIntervalDriftPpmDiagnosticOnly", rawIntervalDriftPpm)
+                            .put("cumulativeInputHardwareRateHz", cumulativeInputRateHz)
+                            .put("cumulativeOutputHardwareRateHz", cumulativeOutputRateHz)
+                            .put("cumulativeDriftPpm", cumulativeDriftPpm)
+                            .put("clockRegressionSampleCount", inputWindowRate.sampleCount())
                             .put("captureDroppedFrames", snapshot.getLong("captureDroppedFrames"))
                             .put("playbackUnderrunSamples", snapshot.getLong("playbackUnderrunSamples"))
                             .put("playbackQueueSamples", snapshot.getInt("playbackQueueSamples"))
@@ -162,16 +205,16 @@ class LongDurationPcmSynchronizationTest {
                             snapshot.getLong("captureDroppedFrames"))
                         assertEquals("Playback PCM queue underrun detected", 0L,
                             snapshot.getLong("playbackUnderrunSamples"))
-                        assertTrue("Input/output hardware clock drift exceeded 1,000 ppm: $intervalDriftPpm",
-                            intervalDriftPpm <= MAX_DRIFT_PPM)
+                        assertTrue("Regression hardware clock drift exceeded 1,000 ppm: $intervalDriftPpm", intervalDriftPpm <= MAX_DRIFT_PPM)
+                        assertTrue("Cumulative hardware clock drift exceeded 1,000 ppm: $cumulativeDriftPpm", cumulativeDriftPpm <= MAX_DRIFT_PPM)
 
                         previousCaptured = capturedFrames
                         previousPlayed = playedFrames
                         previousCallbacks = callbacks
-                        previousInputPosition = inputPosition
-                        previousOutputPosition = outputPosition
-                        previousInputTimestamp = inputTimestamp
-                        previousOutputTimestamp = outputTimestamp
+                        previousIntervalInputPosition = inputPosition
+                        previousIntervalOutputPosition = outputPosition
+                        previousIntervalInputTimestamp = inputTimestamp
+                        previousIntervalOutputTimestamp = outputTimestamp
                         previousElapsedNs = nowNs
                         nextSampleNs += SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
                     }
@@ -192,7 +235,10 @@ class LongDurationPcmSynchronizationTest {
                     .put("inputHardwareTimestampAvailable", end.getBoolean("inputHardwareTimestampAvailable"))
                     .put("outputHardwareTimestampAvailable", end.getBoolean("outputHardwareTimestampAvailable"))
                     .put("intervalCount", samples.length())
-                    .put("maxIntervalDriftPpm", maxIntervalDriftPpm)
+                    .put("maxRegressionIntervalDriftPpm", maxIntervalDriftPpm)
+                    .put("maxRawIntervalDriftPpmDiagnosticOnly", maxRawIntervalDriftPpm)
+                    .put("maxCumulativeDriftPpm", maxCumulativeDriftPpm)
+                    .put("clockRegressionSampleCount", inputWindowRate.sampleCount())
                     .put("maxPlaybackQueueSamples", maxQueueSamples)
                     .put("captureDroppedFrames", end.getLong("captureDroppedFrames"))
                     .put("playbackUnderrunSamples", end.getLong("playbackUnderrunSamples"))
@@ -210,8 +256,8 @@ class LongDurationPcmSynchronizationTest {
                     observedQueueConsumption)
                 assertEquals(0L, end.getLong("captureDroppedFrames"))
                 assertEquals(0L, end.getLong("playbackUnderrunSamples"))
-                assertTrue("Maximum interval drift exceeded 1,000 ppm: $maxIntervalDriftPpm",
-                    maxIntervalDriftPpm <= MAX_DRIFT_PPM)
+                assertTrue("Maximum regression interval drift exceeded 1,000 ppm: $maxIntervalDriftPpm", maxIntervalDriftPpm <= MAX_DRIFT_PPM)
+                assertTrue("Maximum cumulative drift exceeded 1,000 ppm: $maxCumulativeDriftPpm", maxCumulativeDriftPpm <= MAX_DRIFT_PPM)
                 if (end.getBoolean("outputXRunSupported")) {
                     assertEquals(0L, end.getLong("outputXRunCount"))
                 }
@@ -257,6 +303,8 @@ class LongDurationPcmSynchronizationTest {
         private const val TAG = "LongDurationPcmSync"
         private const val DEFAULT_DURATION_SECONDS = 300
         private const val SAMPLE_INTERVAL_SECONDS = 30
+        private const val CLOCK_SAMPLE_INTERVAL_SECONDS = 1
+        private const val WINDOW_SAMPLE_COUNT = 31
         private const val MAX_DRIFT_PPM = 1_000.0
         private const val OUTPUT_CHANNELS = 2
         private const val PREBUFFER_FRAMES = 24_000
