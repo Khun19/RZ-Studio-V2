@@ -328,6 +328,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _statusToast.value = null
     }
 
+    private fun isAiLocalOnly(): Boolean =
+        appContext.getSharedPreferences("rz_ai_settings", Context.MODE_PRIVATE)
+            .getString("mode", "auto") == "local"
+
     fun dismissConsentModal() {
         _pendingConsentRequest.value = null
     }
@@ -386,6 +390,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun requestLyricVerificationWithConsent() {
+        if (isAiLocalOnly()) { runLyricVerificationOnDevice(); return }
         _pendingConsentRequest.value = CloudAiConsentRequest(
             taskType = CloudAiTaskType.LYRIC_VERIFICATION,
             onApproveCloud = { runLyricVerificationCloud() },
@@ -661,6 +666,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setCoverQuality(quality: CoverQuality) { _coverQuality.value = quality }
 
     fun requestGenerateCoverWithConsent() {
+        if (isAiLocalOnly()) { generateCoverOnDevice(); return }
         _pendingConsentRequest.value = CloudAiConsentRequest(
             taskType = CloudAiTaskType.COVER_ARRANGEMENT,
             onApproveCloud = { generateCoverCloud() },
@@ -786,6 +792,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setAbCompareProcessed(processed: Boolean) { _abCompareProcessed.value = processed }
 
     fun requestVocalErrorScanWithConsent() {
+        if (isAiLocalOnly()) { runVocalErrorScanOnDevice(); return }
         _pendingConsentRequest.value = CloudAiConsentRequest(
             taskType = CloudAiTaskType.VOCAL_ERROR_DETECTION,
             onApproveCloud = { runVocalErrorScanCloud() },
@@ -970,6 +977,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Vocal Coach Tab ---
     fun requestAiCoachTipsWithConsent(latestScorecard: PerformanceScorecard) {
+        if (isAiLocalOnly()) { runCoachInsightsOnDevice(latestScorecard); return }
         _pendingConsentRequest.value = CloudAiConsentRequest(
             taskType = CloudAiTaskType.COACH_INSIGHTS,
             onApproveCloud = { runCoachInsightsCloud(latestScorecard) },
