@@ -46,6 +46,7 @@ class LongDurationPcmSynchronizationTest {
             val prebufferSamples = PREBUFFER_FRAMES * OUTPUT_CHANNELS
             val prebuffer = directPcm(prebufferSamples)
             fillPcm(prebuffer, prebufferSamples)
+            prebuffer.flip()
             assertEquals(prebufferSamples, engine.queuePlaybackPcm(prebuffer))
 
             assertEquals("Start full-duplex Oboe streams", 0, engine.start())
@@ -57,20 +58,21 @@ class LongDurationPcmSynchronizationTest {
                 val captureDrain = directPcm(CAPTURE_DRAIN_SAMPLES)
                 val playbackRefill = directPcm(PLAYBACK_REFILL_SAMPLES)
                 val samples = JSONArray()
-                var previous = awaitTimestampedSnapshot(engine)
+                val initialSnapshot = awaitTimestampedSnapshot(engine)
                 val startElapsedNs = SystemClock.elapsedRealtimeNanos()
                 val endElapsedNs = startElapsedNs + durationSeconds * NANOS_PER_SECOND
                 var nextSampleNs = startElapsedNs + SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
                 var previousElapsedNs = startElapsedNs
-                var previousCaptured = previous.getLong("capturedFrames")
-                var previousPlayed = previous.getLong("playedFrames")
-                var previousCallbacks = previous.getLong("callbacks")
-                var previousInputPosition = previous.getLong("inputHardwareFramePosition")
-                var previousOutputPosition = previous.getLong("outputHardwareFramePosition")
-                var previousInputTimestamp = previous.getLong("inputHardwareTimestampMonotonicNs")
-                var previousOutputTimestamp = previous.getLong("outputHardwareTimestampMonotonicNs")
+                var previousCaptured = initialSnapshot.getLong("capturedFrames")
+                var previousPlayed = initialSnapshot.getLong("playedFrames")
+                var previousCallbacks = initialSnapshot.getLong("callbacks")
+                var previousInputPosition = initialSnapshot.getLong("inputHardwareFramePosition")
+                var previousOutputPosition = initialSnapshot.getLong("outputHardwareFramePosition")
+                var previousInputTimestamp = initialSnapshot.getLong("inputHardwareTimestampMonotonicNs")
+                var previousOutputTimestamp = initialSnapshot.getLong("outputHardwareTimestampMonotonicNs")
                 var maxIntervalDriftPpm = 0.0
                 var maxQueueSamples = afterStart.getInt("playbackQueueSamples")
+                var observedQueueConsumption = false
 
                 while (SystemClock.elapsedRealtimeNanos() < endElapsedNs) {
                     var current = JSONObject(engine.diagnostics())
@@ -78,6 +80,9 @@ class LongDurationPcmSynchronizationTest {
                     assertEquals("Native engine error", 0, current.getInt("lastError"))
                     assertEquals("Diagnostic bypass must remain disabled", false, current.getBoolean("diagnosticMode"))
                     assertTrue("Playback must remain armed", current.getBoolean("playbackArmed"))
+                    if (current.getInt("playbackQueueSamples") < prebufferSamples) {
+                        observedQueueConsumption = true
+                    }
 
                     // Refill below 500 ms of queued stereo audio; keep a 100 ms
                     // chunk ready so the callback consumes actual PCM continuously.
@@ -152,7 +157,6 @@ class LongDurationPcmSynchronizationTest {
                         assertTrue("Input/output hardware clock drift exceeded 1,000 ppm: $intervalDriftPpm",
                             intervalDriftPpm <= MAX_DRIFT_PPM)
 
-                        previous = snapshot
                         previousCaptured = capturedFrames
                         previousPlayed = playedFrames
                         previousCallbacks = callbacks
@@ -167,9 +171,6 @@ class LongDurationPcmSynchronizationTest {
                 }
 
                 val end = awaitTimestampedSnapshot(engine)
-                val totalInputFrames = end.getLong("inputHardwareFramePosition") -
-                    samples.firstIntervalLong("inputHardwareFrameDelta", 0L)
-                val firstInterval = samples.getJSONObject(0)
                 val totalElapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startElapsedNs).toDouble() /
                     NANOS_PER_SECOND
                 val evidence = JSONObject()
@@ -197,8 +198,8 @@ class LongDurationPcmSynchronizationTest {
 
                 assertEquals("All 30-second intervals must be recorded",
                     durationSeconds / SAMPLE_INTERVAL_SECONDS, samples.length())
-                assertTrue("Playback queue must have been consumed",
-                    maxQueueSamples >= prebufferSamples)
+                assertTrue("Oboe callback did not consume the prepared PCM prebuffer",
+                    observedQueueConsumption)
                 assertEquals(0L, end.getLong("captureDroppedFrames"))
                 assertEquals(0L, end.getLong("playbackUnderrunSamples"))
                 assertTrue("Maximum interval drift exceeded 1,000 ppm: $maxIntervalDriftPpm",
@@ -243,9 +244,6 @@ class LongDurationPcmSynchronizationTest {
     private fun fillPcm(buffer: FloatBuffer, samples: Int) {
         repeat(samples) { buffer.put(0.01f) }
     }
-
-    private fun JSONArray.firstIntervalLong(key: String, default: Long): Long =
-        if (length() == 0) default else getJSONObject(0).optLong(key, default)
 
     companion object {
         private const val TAG = "LongDurationPcmSync"
