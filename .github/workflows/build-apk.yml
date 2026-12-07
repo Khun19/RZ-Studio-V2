@@ -13,9 +13,20 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify exact source head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source SHA: $SOURCE_SHA"
+          echo "Checked out source SHA: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
 
       - name: Setup JDK
         uses: actions/setup-java@v4
@@ -28,30 +39,43 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android compile SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install Android and native build packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Install Gradle
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
+
+      - name: Validate pinned Gradle Wrapper
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
 
       - name: Create temporary debug keystore
-        run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+        run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest
+      - name: Run unit tests (retry transient Robolectric downloads)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee "unit-test-attempt-${attempt}.log"
+            test_exit=${PIPESTATUS[0]}
+            set -e
+            if [ "$test_exit" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eqi 'MavenArtifactFetcher|java.io.IOException|Could not GET|Read timed out|Connection reset' "unit-test-attempt-${attempt}.log"; then
+              exit "$test_exit"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient Robolectric artifact download failure; retrying (attempt $((attempt + 1))/3)."
+              sleep $((attempt * 15))
+            fi
+          done
+          exit 1
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: ./gradlew assembleDebug
 
       - name: Generate SHA256 evidence
         run: |
@@ -59,7 +83,7 @@ jobs:
           test -f "$APK"
           sha256sum "$APK" > apk-sha256.txt
           printf '{"status":"BUILD_PASS","source_sha":"%s","apk_sha256":"%s"}\n' \
-            "$GITHUB_SHA" "$(sha256sum "$APK" | cut -d ' ' -f 1)" \
+            "$SOURCE_SHA" "$(sha256sum "$APK" | cut -d ' ' -f 1)" \
             > build-evidence.json
 
       - name: Upload APK and evidence
@@ -71,4 +95,99 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             apk-sha256.txt
             build-evidence.json
+          retention-days: 14
+
+  oboe-instrumentation:
+    name: Oboe PCM lifecycle and capture-frame alignment (API ${{ matrix.api-level }})
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [31, 35]
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Verify exact source head
+        run: |
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          echo "Expected source SHA: $SOURCE_SHA"
+          echo "Checked out source SHA: $ACTUAL_SHA"
+          test "$ACTUAL_SHA" = "$SOURCE_SHA"
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install native build packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate pinned Gradle Wrapper
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --version
+
+      - name: Create temporary debug keystore
+        run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Enable KVM for Android Emulator
+        shell: bash
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          fi
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] && emulator -accel-check; then
+            echo "KVM acceleration is available and verified."
+          else
+            echo "::warning::KVM is unavailable or failed its acceleration check; emulator will use TCG software acceleration."
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Initialize Oboe runtime evidence
+        shell: bash
+        run: |
+          mkdir -p audio-evidence
+          printf '{"api_level":%s,"status":"NOT_RUN","source_sha":"%s"}\n' "${{ matrix.api-level }}" "$SOURCE_SHA" > "audio-evidence/api-${{ matrix.api-level }}-summary.json"
+
+      - name: Run Oboe instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          API_LEVEL: ${{ matrix.api-level }}
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: auto
+          disable-animations: true
+          script: bash .github/scripts/run-oboe-instrumentation.sh
+
+      - name: Upload Oboe runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RZ-Studio-V2-oboe-runtime-api-${{ matrix.api-level }}
+          path: |
+            audio-evidence/
+            app/build/outputs/androidTest-results/connected/debug/
+            app/build/reports/androidTests/connected/debug/
+            app/build/outputs/apk/debug/
+            app/build/outputs/apk/androidTest/debug/
+          if-no-files-found: warn
           retention-days: 14
