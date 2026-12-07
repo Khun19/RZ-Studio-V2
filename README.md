@@ -1,22 +1,62 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# RZ Studio V2
 
-# Run and deploy your AI Studio app
+RZ Studio V2 is an Android music and vocal-recording application project. The repository contains the Android app source code and its build and test workflows.
 
-This contains everything you need to run your app locally.
+## Project setup
 
-View your app in AI Studio: https://ai.studio/apps/f426c162-b0e5-411e-a658-7a146cf8c145
+- Platform: Android
+- Language: Kotlin
+- UI: Jetpack Compose
+- Minimum Android version: Android 12 (API 31)
+- Target Android version: API 36
+- Gradle Wrapper: 9.3.1
 
-## Run Locally
+## Build locally
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+### Requirements
 
+- Android Studio with Android SDK support
+- JDK 17
+- Android SDK Platform 36.1
+- Android SDK Build-Tools 36.0.0
+- Android SDK Platform-Tools
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+### Build a debug APK
+
+From the repository root, run:
+
+```bash
+./gradlew assembleDebug
+```
+
+The debug APK is generated at:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Run unit tests
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+### Run Android instrumentation tests
+
+Connect an Android device or start an emulator, then run:
+
+```bash
+./gradlew connectedDebugAndroidTest
+```
+
+## Build with GitHub Actions
+
+The repository includes an Android build workflow that runs project checks, builds the debug APK, and publishes build evidence and artifacts. Check the **Actions** tab for the latest run and its results.
+
+## Development status
+
+Features and test coverage are under active development. Treat a feature as complete only when its implementation and relevant test evidence are available. Emulator results do not replace physical-device validation.
+
+## Version and signing
+
+Use the Gradle Wrapper included in this repository. Do not commit private signing keys, passwords, API tokens, or other secrets. Release signing credentials should be supplied through a secure build environment.
