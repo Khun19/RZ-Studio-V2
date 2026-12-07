@@ -11,7 +11,7 @@ permissions:
 jobs:
   instrumentation:
     name: API ${{ matrix.api-level }} Instrumentation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          disable-linux-hw-accel: false
           script: gradle connectedDebugAndroidTest
       - name: Upload instrumentation reports
         if: always()
