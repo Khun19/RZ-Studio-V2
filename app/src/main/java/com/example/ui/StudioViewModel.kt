@@ -328,9 +328,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _statusToast.value = null
     }
 
-    private fun isAiLocalOnly(): Boolean =
+    private fun aiMode(): String =
         appContext.getSharedPreferences("rz_ai_settings", Context.MODE_PRIVATE)
-            .getString("mode", "auto") == "local"
+            .getString("mode", "auto") ?: "auto"
+
+    private fun isAiLocalOnly(): Boolean = aiMode() == "local"
+    private fun isAiAutoMode(): Boolean = aiMode() == "auto"
 
     fun dismissConsentModal() {
         _pendingConsentRequest.value = null
@@ -407,7 +410,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _lyrics.value = updatedLines
                 _lyricVerifyState.value = AiOperationState.Success(summary, usedCloud = true)
             }.onFailure { err ->
-                _lyricVerifyState.value = AiOperationState.Error(err.localizedMessage ?: "Cloud verification failed.")
+                if (isAiAutoMode()) {
+                    _statusToast.value = "Cloud AI unavailable; switched to on-device lyric verification."
+                    runLyricVerificationOnDevice()
+                } else {
+                    _lyricVerifyState.value = AiOperationState.Error(err.localizedMessage ?: "Cloud verification failed.")
+                }
             }
         }
     }
@@ -692,7 +700,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             res.onSuccess { plan ->
                 applyAndSaveCoverPlan(plan, usedCloud = true)
             }.onFailure { err ->
-                _coverPlanState.value = AiOperationState.Error(err.localizedMessage ?: "AI Cover generation failed.")
+                if (isAiAutoMode()) {
+                    _statusToast.value = "Cloud AI unavailable; switched to on-device cover planning."
+                    generateCoverOnDevice()
+                } else {
+                    _coverPlanState.value = AiOperationState.Error(err.localizedMessage ?: "AI Cover generation failed.")
+                }
             }
         }
     }
@@ -820,7 +833,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 } else issues
                 _errorScanState.value = AiOperationState.Success(diagnosis, usedCloud = true)
             }.onFailure { err ->
-                _errorScanState.value = AiOperationState.Error(err.localizedMessage ?: "Vocal error scan failed.")
+                if (isAiAutoMode()) {
+                    _statusToast.value = "Cloud AI unavailable; switched to on-device vocal analysis."
+                    runVocalErrorScanOnDevice()
+                } else {
+                    _errorScanState.value = AiOperationState.Error(err.localizedMessage ?: "Vocal error scan failed.")
+                }
             }
         }
     }
@@ -993,7 +1011,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             res.onSuccess { pair ->
                 _coachInsightState.value = AiOperationState.Success(pair, usedCloud = true)
             }.onFailure { err ->
-                _coachInsightState.value = AiOperationState.Error(err.localizedMessage ?: "Coach insight error.")
+                if (isAiAutoMode()) {
+                    _statusToast.value = "Cloud AI unavailable; switched to on-device coaching."
+                    runCoachInsightsOnDevice(latestScorecard)
+                } else {
+                    _coachInsightState.value = AiOperationState.Error(err.localizedMessage ?: "Coach insight error.")
+                }
             }
         }
     }
