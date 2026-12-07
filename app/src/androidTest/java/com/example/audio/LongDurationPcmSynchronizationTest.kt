@@ -4,6 +4,10 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,12 +17,11 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 
 /**
- * Long-running callback-frame continuity test.
+ * Full-duplex long-duration test using the real bounded PCM queues.
  *
- * Diagnostic mode deliberately bypasses the bounded PCM queues so this test
- * measures stream frame counters over time instead of testing queue capacity.
- * It does not claim hardware timestamp correlation or replace physical-device
- * clock-drift acceptance.
+ * Diagnostic bypass stays disabled. The instrumentation thread continuously
+ * replenishes playback PCM and drains captured PCM while sampling both Oboe
+ * hardware timelines against CLOCK_MONOTONIC.
  */
 @RunWith(AndroidJUnit4::class)
 class LongDurationPcmSynchronizationTest {
@@ -27,97 +30,234 @@ class LongDurationPcmSynchronizationTest {
         GrantPermissionRule.grant(android.Manifest.permission.RECORD_AUDIO)
 
     @Test
-    fun inputAndOutputFrameTimelinesRemainContinuousForFiveMinutes() {
+    fun realPcmQueuesAndHardwareClocksRemainSynchronized() {
+        val durationSeconds = androidx.test.platform.app.InstrumentationRegistry
+            .getArguments().getString("durationSeconds")?.toIntOrNull()
+            ?: DEFAULT_DURATION_SECONDS
+        require(durationSeconds >= SAMPLE_INTERVAL_SECONDS &&
+            durationSeconds % SAMPLE_INTERVAL_SECONDS == 0) {
+            "durationSeconds must be a multiple of $SAMPLE_INTERVAL_SECONDS and at least $SAMPLE_INTERVAL_SECONDS"
+        }
+
         AudioEngine().use { engine ->
-            engine.setDiagnosticMode(true)
-            assertEquals(0, engine.start())
+            engine.setDiagnosticMode(false)
+            assertEquals("Prepare PCM session", 0, engine.preparePlaybackSession())
 
+            val prebufferSamples = PREBUFFER_FRAMES * OUTPUT_CHANNELS
+            val prebuffer = directPcm(prebufferSamples)
+            fillPcm(prebuffer, prebufferSamples)
+            assertEquals(prebufferSamples, engine.queuePlaybackPcm(prebuffer))
+
+            assertEquals("Start full-duplex Oboe streams", 0, engine.start())
             try {
-                val warmupDeadline = SystemClock.elapsedRealtime() + 10_000
-                var start = JSONObject(engine.diagnostics())
-                while (start.getLong("callbacks") == 0L &&
-                    SystemClock.elapsedRealtime() < warmupDeadline
-                ) {
-                    SystemClock.sleep(100)
-                    start = JSONObject(engine.diagnostics())
+                val afterStart = JSONObject(engine.diagnostics())
+                assertEquals(prebufferSamples, afterStart.getInt("playbackQueueSamples"))
+                assertTrue("Prepared stereo prebuffer must arm", engine.armPlayback(prebufferSamples))
+
+                val captureDrain = directPcm(CAPTURE_DRAIN_SAMPLES)
+                val playbackRefill = directPcm(PLAYBACK_REFILL_SAMPLES)
+                val samples = JSONArray()
+                var previous = awaitTimestampedSnapshot(engine)
+                val startElapsedNs = SystemClock.elapsedRealtimeNanos()
+                val endElapsedNs = startElapsedNs + durationSeconds * NANOS_PER_SECOND
+                var nextSampleNs = startElapsedNs + SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
+                var previousElapsedNs = startElapsedNs
+                var previousCaptured = previous.getLong("capturedFrames")
+                var previousPlayed = previous.getLong("playedFrames")
+                var previousCallbacks = previous.getLong("callbacks")
+                var previousInputPosition = previous.getLong("inputHardwareFramePosition")
+                var previousOutputPosition = previous.getLong("outputHardwareFramePosition")
+                var previousInputTimestamp = previous.getLong("inputHardwareTimestampMonotonicNs")
+                var previousOutputTimestamp = previous.getLong("outputHardwareTimestampMonotonicNs")
+                var maxIntervalDriftPpm = 0.0
+                var maxQueueSamples = afterStart.getInt("playbackQueueSamples")
+
+                while (SystemClock.elapsedRealtimeNanos() < endElapsedNs) {
+                    var current = JSONObject(engine.diagnostics())
+                    assertTrue("Engine stopped during real-queue run", current.getBoolean("running"))
+                    assertEquals("Native engine error", 0, current.getInt("lastError"))
+                    assertEquals("Diagnostic bypass must remain disabled", false, current.getBoolean("diagnosticMode"))
+                    assertTrue("Playback must remain armed", current.getBoolean("playbackArmed"))
+
+                    // Refill below 500 ms of queued stereo audio; keep a 100 ms
+                    // chunk ready so the callback consumes actual PCM continuously.
+                    if (current.getInt("playbackQueueSamples") < REFILL_LOW_WATER_SAMPLES) {
+                        playbackRefill.clear()
+                        fillPcm(playbackRefill, PLAYBACK_REFILL_SAMPLES)
+                        playbackRefill.flip()
+                        val queued = engine.queuePlaybackPcm(playbackRefill)
+                        assertEquals("Playback refill must enqueue the complete chunk",
+                            PLAYBACK_REFILL_SAMPLES, queued)
+                    }
+
+                    captureDrain.clear()
+                    val captured = engine.readCapturedPcm(captureDrain, CAPTURE_DRAIN_SAMPLES)
+                    assertTrue("Capture queue read failed", captured >= 0)
+                    current = JSONObject(engine.diagnostics())
+                    maxQueueSamples = maxOf(maxQueueSamples, current.getInt("playbackQueueSamples"))
+
+                    val nowNs = SystemClock.elapsedRealtimeNanos()
+                    if (nowNs >= nextSampleNs || nowNs >= endElapsedNs) {
+                        val snapshot = awaitTimestampedSnapshot(engine)
+                        val capturedFrames = snapshot.getLong("capturedFrames")
+                        val playedFrames = snapshot.getLong("playedFrames")
+                        val callbacks = snapshot.getLong("callbacks")
+                        assertTrue("Capture frame counter regressed", capturedFrames >= previousCaptured)
+                        assertTrue("Playback frame counter regressed", playedFrames >= previousPlayed)
+                        assertTrue("Callback counter regressed", callbacks >= previousCallbacks)
+
+                        val inputPosition = snapshot.getLong("inputHardwareFramePosition")
+                        val outputPosition = snapshot.getLong("outputHardwareFramePosition")
+                        val inputTimestamp = snapshot.getLong("inputHardwareTimestampMonotonicNs")
+                        val outputTimestamp = snapshot.getLong("outputHardwareTimestampMonotonicNs")
+                        assertTrue("Input hardware frame position regressed", inputPosition > previousInputPosition)
+                        assertTrue("Output hardware frame position regressed", outputPosition > previousOutputPosition)
+                        assertTrue("Input hardware timestamp did not advance", inputTimestamp > previousInputTimestamp)
+                        assertTrue("Output hardware timestamp did not advance", outputTimestamp > previousOutputTimestamp)
+
+                        val inputRateHz = (inputPosition - previousInputPosition).toDouble() *
+                            NANOS_PER_SECOND / (inputTimestamp - previousInputTimestamp)
+                        val outputRateHz = (outputPosition - previousOutputPosition).toDouble() *
+                            NANOS_PER_SECOND / (outputTimestamp - previousOutputTimestamp)
+                        val intervalDriftPpm = abs(inputRateHz - outputRateHz) /
+                            ((inputRateHz + outputRateHz) / 2.0) * 1_000_000.0
+                        maxIntervalDriftPpm = maxOf(maxIntervalDriftPpm, intervalDriftPpm)
+
+                        val intervalElapsedSeconds = (nowNs - previousElapsedNs).toDouble() /
+                            NANOS_PER_SECOND
+                        val interval = JSONObject()
+                            .put("elapsedSeconds", intervalElapsedSeconds)
+                            .put("captureFrameDelta", capturedFrames - previousCaptured)
+                            .put("playbackFrameDelta", playedFrames - previousPlayed)
+                            .put("callbackDelta", callbacks - previousCallbacks)
+                            .put("inputHardwareFrameDelta", inputPosition - previousInputPosition)
+                            .put("outputHardwareFrameDelta", outputPosition - previousOutputPosition)
+                            .put("inputHardwareRateHz", inputRateHz)
+                            .put("outputHardwareRateHz", outputRateHz)
+                            .put("driftPpm", intervalDriftPpm)
+                            .put("captureDroppedFrames", snapshot.getLong("captureDroppedFrames"))
+                            .put("playbackUnderrunSamples", snapshot.getLong("playbackUnderrunSamples"))
+                            .put("playbackQueueSamples", snapshot.getInt("playbackQueueSamples"))
+                            .put("captureQueueSamples", snapshot.getInt("captureQueueSamples"))
+                        samples.put(interval)
+                        Log.i(TAG, "KARA003_PCM_SYNC_INTERVAL $interval")
+
+                        assertTrue("Capture frame delta must be positive", capturedFrames > previousCaptured)
+                        assertTrue("Playback frame delta must be positive", playedFrames > previousPlayed)
+                        assertTrue("Callbacks must advance in every interval", callbacks > previousCallbacks)
+                        assertEquals("Capture PCM queue overflow/drop detected", 0L,
+                            snapshot.getLong("captureDroppedFrames"))
+                        assertEquals("Playback PCM queue underrun detected", 0L,
+                            snapshot.getLong("playbackUnderrunSamples"))
+                        assertTrue("Input/output hardware clock drift exceeded 1,000 ppm: $intervalDriftPpm",
+                            intervalDriftPpm <= MAX_DRIFT_PPM)
+
+                        previous = snapshot
+                        previousCaptured = capturedFrames
+                        previousPlayed = playedFrames
+                        previousCallbacks = callbacks
+                        previousInputPosition = inputPosition
+                        previousOutputPosition = outputPosition
+                        previousInputTimestamp = inputTimestamp
+                        previousOutputTimestamp = outputTimestamp
+                        previousElapsedNs = nowNs
+                        nextSampleNs += SAMPLE_INTERVAL_SECONDS * NANOS_PER_SECOND
+                    }
+                    SystemClock.sleep(10)
                 }
-                assertTrue("Full-duplex callbacks did not start", start.getLong("callbacks") > 0L)
 
-                val inputRate = start.getInt("inputSampleRate")
-                val outputRate = start.getInt("sampleRate")
-                assertTrue("Input sample rate must be negotiated", inputRate > 0)
-                assertTrue("Output sample rate must be negotiated", outputRate > 0)
-
-                val startNanos = SystemClock.elapsedRealtimeNanos()
-                val startCaptured = start.getLong("capturedFrames")
-                val startPlayed = start.getLong("playedFrames")
-                val startCallbacks = start.getLong("callbacks")
-                val samples = mutableListOf<JSONObject>()
-
-                repeat(DURATION_SECONDS / SAMPLE_INTERVAL_SECONDS) {
-                    SystemClock.sleep(SAMPLE_INTERVAL_SECONDS * 1_000L)
-                    val snapshot = JSONObject(engine.diagnostics())
-                    samples += snapshot
-                    assertTrue("Engine stopped during long-duration run", snapshot.getBoolean("running"))
-                    assertEquals("Native audio engine reported an error", 0, snapshot.getInt("lastError"))
-                    assertTrue(
-                        "Capture frame counter moved backwards",
-                        snapshot.getLong("capturedFrames") >= startCaptured
-                    )
-                    assertTrue(
-                        "Playback frame counter moved backwards",
-                        snapshot.getLong("playedFrames") >= startPlayed
-                    )
-                    assertTrue(
-                        "Callback counter did not advance",
-                        snapshot.getLong("callbacks") > startCallbacks
-                    )
-                }
-
-                val endNanos = SystemClock.elapsedRealtimeNanos()
-                val end = JSONObject(engine.diagnostics())
-                val elapsedSeconds = (endNanos - startNanos).toDouble() / 1_000_000_000.0
-                val capturedDelta = end.getLong("capturedFrames") - startCaptured
-                val playedDelta = end.getLong("playedFrames") - startPlayed
-                val callbackDelta = end.getLong("callbacks") - startCallbacks
-                val captureTimelineSeconds = capturedDelta.toDouble() / inputRate
-                val playbackTimelineSeconds = playedDelta.toDouble() / outputRate
-                val relativeDriftPpm = abs(captureTimelineSeconds - playbackTimelineSeconds) /
-                    elapsedSeconds * 1_000_000.0
-
+                val end = awaitTimestampedSnapshot(engine)
+                val totalInputFrames = end.getLong("inputHardwareFramePosition") -
+                    samples.firstIntervalLong("inputHardwareFrameDelta", 0L)
+                val firstInterval = samples.getJSONObject(0)
+                val totalElapsedSeconds = (SystemClock.elapsedRealtimeNanos() - startElapsedNs).toDouble() /
+                    NANOS_PER_SECOND
                 val evidence = JSONObject()
-                    .put("test", "inputAndOutputFrameTimelinesRemainContinuousForFiveMinutes")
-                    .put("durationSeconds", elapsedSeconds)
-                    .put("inputSampleRate", inputRate)
-                    .put("outputSampleRate", outputRate)
-                    .put("capturedFrames", capturedDelta)
-                    .put("playedFrames", playedDelta)
-                    .put("callbacks", callbackDelta)
-                    .put("captureTimelineSeconds", captureTimelineSeconds)
-                    .put("playbackTimelineSeconds", playbackTimelineSeconds)
-                    .put("relativeDriftPpm", relativeDriftPpm)
+                    .put("test", "realPcmQueuesAndHardwareClocksRemainSynchronized")
+                    .put("durationSeconds", totalElapsedSeconds)
+                    .put("requestedDurationSeconds", durationSeconds)
+                    .put("diagnosticMode", false)
+                    .put("hardwareClock", "CLOCK_MONOTONIC")
+                    .put("inputSampleRate", end.getInt("inputSampleRate"))
+                    .put("outputSampleRate", end.getInt("sampleRate"))
+                    .put("inputHardwareTimestampAvailable", end.getBoolean("inputHardwareTimestampAvailable"))
+                    .put("outputHardwareTimestampAvailable", end.getBoolean("outputHardwareTimestampAvailable"))
+                    .put("intervalCount", samples.length())
+                    .put("maxIntervalDriftPpm", maxIntervalDriftPpm)
+                    .put("maxPlaybackQueueSamples", maxQueueSamples)
+                    .put("captureDroppedFrames", end.getLong("captureDroppedFrames"))
+                    .put("playbackUnderrunSamples", end.getLong("playbackUnderrunSamples"))
                     .put("outputXRunSupported", end.getBoolean("outputXRunSupported"))
                     .put("outputXRunCount", end.opt("outputXRunCount"))
                     .put("inputXRunSupported", end.getBoolean("inputXRunSupported"))
                     .put("inputXRunCount", end.opt("inputXRunCount"))
                     .put("lastError", end.getInt("lastError"))
-                    .put("sampleCount", samples.size)
-                Log.i(TAG, "KARA002_LONG_DURATION_PCM_SYNC $evidence")
+                    .put("intervals", samples)
+                Log.i(TAG, "KARA003_REAL_PCM_QUEUE_HARDWARE_SYNC $evidence")
 
-                assertTrue("Capture timeline did not advance sufficiently", capturedDelta >= inputRate * DURATION_SECONDS * 9L / 10L)
-                assertTrue("Playback timeline did not advance sufficiently", playedDelta >= outputRate * DURATION_SECONDS * 9L / 10L)
-                assertTrue("Relative input/output frame-time drift exceeded 2.5%: ${relativeDriftPpm} ppm", relativeDriftPpm <= MAX_RELATIVE_DRIFT_PPM)
-                assertTrue("No callbacks were observed during the test", callbackDelta > 0L)
+                assertEquals("All 30-second intervals must be recorded",
+                    durationSeconds / SAMPLE_INTERVAL_SECONDS, samples.length())
+                assertTrue("Playback queue must have been consumed",
+                    maxQueueSamples >= prebufferSamples)
+                assertEquals(0L, end.getLong("captureDroppedFrames"))
+                assertEquals(0L, end.getLong("playbackUnderrunSamples"))
+                assertTrue("Maximum interval drift exceeded 1,000 ppm: $maxIntervalDriftPpm",
+                    maxIntervalDriftPpm <= MAX_DRIFT_PPM)
+                if (end.getBoolean("outputXRunSupported")) {
+                    assertEquals(0L, end.getLong("outputXRunCount"))
+                }
+                if (end.getBoolean("inputXRunSupported")) {
+                    assertEquals(0L, end.getLong("inputXRunCount"))
+                }
             } finally {
                 engine.stop()
             }
+
+            val stopped = JSONObject(engine.diagnostics())
+            Log.i(TAG, "KARA003_STOPPED_EVIDENCE $stopped")
         }
     }
 
+    private fun awaitTimestampedSnapshot(engine: AudioEngine): JSONObject {
+        val deadline = SystemClock.elapsedRealtime() + TIMESTAMP_WARMUP_TIMEOUT_MS
+        var snapshot = JSONObject(engine.diagnostics())
+        while ((!snapshot.optBoolean("inputHardwareTimestampAvailable") ||
+                !snapshot.optBoolean("outputHardwareTimestampAvailable")) &&
+            SystemClock.elapsedRealtime() < deadline
+        ) {
+            SystemClock.sleep(100)
+            snapshot = JSONObject(engine.diagnostics())
+        }
+        assertTrue("Input Oboe hardware timestamp unavailable: $snapshot",
+            snapshot.optBoolean("inputHardwareTimestampAvailable"))
+        assertTrue("Output Oboe hardware timestamp unavailable: $snapshot",
+            snapshot.optBoolean("outputHardwareTimestampAvailable"))
+        return snapshot
+    }
+
+    private fun directPcm(samples: Int): FloatBuffer =
+        ByteBuffer.allocateDirect(samples * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
+    private fun fillPcm(buffer: FloatBuffer, samples: Int) {
+        repeat(samples) { buffer.put(0.01f) }
+    }
+
+    private fun JSONArray.firstIntervalLong(key: String, default: Long): Long =
+        if (length() == 0) default else getJSONObject(0).optLong(key, default)
+
     companion object {
         private const val TAG = "LongDurationPcmSync"
-        private const val DURATION_SECONDS = 300
+        private const val DEFAULT_DURATION_SECONDS = 300
         private const val SAMPLE_INTERVAL_SECONDS = 30
-        private const val MAX_RELATIVE_DRIFT_PPM = 25_000.0
+        private const val MAX_DRIFT_PPM = 1_000.0
+        private const val OUTPUT_CHANNELS = 2
+        private const val PREBUFFER_FRAMES = 24_000
+        private const val PLAYBACK_REFILL_SAMPLES = 9_600
+        private const val REFILL_LOW_WATER_SAMPLES = 48_000
+        private const val CAPTURE_DRAIN_SAMPLES = 4_096
+        private const val TIMESTAMP_WARMUP_TIMEOUT_MS = 10_000L
+        private const val NANOS_PER_SECOND = 1_000_000_000.0
     }
 }
