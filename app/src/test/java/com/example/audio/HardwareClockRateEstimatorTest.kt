@@ -32,7 +32,8 @@ class HardwareClockRateEstimatorTest {
         val drift = HardwareClockRateEstimator.driftPpm(
             input.rateHz()!!, output.rateHz()!!
         )
-        assertEquals(2_083.3, drift, 1.0)
+        // The estimator uses the mean of both measured rates as its denominator.
+        assertEquals(2_085.5, drift, 0.1)
     }
 
     @Test(expected = IllegalArgumentException::class)
