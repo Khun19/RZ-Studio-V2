@@ -25,7 +25,7 @@ object GeminiApiConnectionTester {
         require(apiKey.isNotBlank()) { "API key is empty." }
         require(model.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid model name." }
         val connection = URL(
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         ).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -33,6 +33,7 @@ object GeminiApiConnectionTester {
             connection.readTimeout = 60_000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("x-goog-api-key", apiKey)
             val payload = JSONObject()
                 .put("contents", JSONArray().put(JSONObject().put(
                     "parts", JSONArray().put(JSONObject().put("text", prompt))
