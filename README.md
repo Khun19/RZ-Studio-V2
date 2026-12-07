@@ -4,11 +4,11 @@ RZ Studio V2 is an Android music, karaoke, and vocal-recording studio. Its inten
 
 ## Operating modes
 
-- **Auto** — use an enabled and configured cloud AI provider when available; otherwise use the supported on-device fallback.
-- **Cloud AI** — use the configured cloud provider for supported AI tasks. Requires network access, valid provider configuration, and any required user consent.
+- **Auto** — use the saved Gemini API key when configured; otherwise use Firebase AI Logic. If the cloud operation fails, switch to the supported on-device fallback.
+- **Cloud AI** — use the saved Gemini API key when present, otherwise Firebase AI Logic. Requires network access, valid provider configuration, and task-level user consent; cloud failures are shown rather than silently switching modes.
 - **Local Only** — do not send AI-task content to a cloud provider; use available on-device processing and local features.
 
-Cloud AI availability depends on provider configuration and implementation status. The current source includes Firebase AI Logic integration and on-device fallback methods. A user-managed Gemini API-key settings flow is a separate capability and must not be considered available until it is implemented and tested.
+Cloud AI availability depends on provider configuration, network access, model availability, and explicit consent. The source includes a Gemini API settings screen, Firebase AI Logic provider, and supported on-device fallbacks; these paths still require CI and runtime validation before release.
 
 ## Main product capabilities
 
@@ -78,9 +78,9 @@ The repository includes Android build and test workflows. Check the **Actions** 
 
 - The current source includes Firebase AI Logic integration; Firebase project configuration and App Check requirements depend on the selected Firebase setup.
 - Do not commit API keys, Firebase service-account credentials, signing keys, passwords, or debug tokens.
-- A future user-managed Gemini API-key option must store credentials using Android Keystore-backed encryption, redact secrets from logs, and provide add/test/replace/remove controls.
-- Never assume an API key is protected merely because it is stored in app preferences or BuildConfig. A key embedded in an APK can be extracted.
-- Cloud requests must be opt-in, disclose network/data use and possible provider charges, and provide a Local Only mode.
+- The AI Settings screen supports adding, testing, replacing, and removing a user-managed Gemini API key. The key is encrypted with an Android Keystore AES-GCM key; AI cloud operations use this configured Gemini API when present, otherwise they use the existing Firebase AI Logic integration.
+- Never assume an API key is protected merely because it is stored in app preferences or BuildConfig. A key used by a client app can still be extracted from a compromised runtime; a controlled backend is recommended for production-grade secret protection.
+- Cloud requests remain behind explicit task-level consent, disclose network/data use and possible provider charges, and provide a Local Only mode that bypasses cloud AI operations.
 - Local fallback behavior must be clearly distinguished from cloud-generated results.
 
 ## Development status

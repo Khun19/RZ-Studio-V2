@@ -169,15 +169,18 @@ class CloudAiService(private val context: Context) {
                 appendLine("Verify spelling, Unicode syllable integrity, and singing phrasing for song: '$songTitle'.")
                 appendLine("Flag any ambiguous transliterations or rare Myanmar words with isUncertain=true and confidence < 0.78.")
                 appendLine("Respond in ${if (isBurmeseUi) "Burmese for summary/suggestions while preserving original song script" else "English for summary/suggestions while preserving original song script"}.")
+                appendLine("Return JSON keys: summary; lines[] with lineIndex, correctedText, words[] containing word, confidence, isUncertain, suggestion.")
                 lines.forEachIndexed { idx, line ->
                     appendLine("[$idx] (${line.startMs}ms): ${line.text}")
                 }
             }
 
-            val response = withTimeout(60_000L) {
-                lyricModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    lyricModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val raw = response.text ?: return@withContext Result.failure(IllegalStateException("Empty model response."))
             val json = JSONObject(raw)
             val summary = json.optString("summary", "Lyrics verified.")
             val arr = json.optJSONArray("lines")
@@ -267,12 +270,16 @@ class CloudAiService(private val context: Context) {
                 appendLine("Current Tempo: $baseBpm BPM. Current Key: $baseKey. Key Request Mode: ${keyMode.labelEn}.")
                 appendLine("If Key Request Mode is AI Recommendation, suggest the most singable key and BPM.")
                 appendLine("Language for narrative text: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
+                appendLine("Return JSON keys: recommendedKey, recommendedBpm, arrangementSummary, instrumentRoles[], vocalMixNotes.")
             }
 
-            val response = withTimeout(60_000L) {
-                coverModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    coverModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val rolesArray = json.optJSONArray("instrumentRoles")
             val roles = if (rolesArray != null) {
                 (0 until rolesArray.length()).map { rolesArray.getString(it) }
@@ -359,12 +366,16 @@ class CloudAiService(private val context: Context) {
                 appendLine("Metrics: average pitch deviation = ${avgCentsOff} cents, peak level = ${peakDb} dBFS, average timing drift = ${timingDriftMs} ms.")
                 appendLine("Return 2 to 4 concrete timestamped issues with practical, voice-preserving fixes.")
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
+                appendLine("Return JSON keys: overallDiagnosis; issues[] with timestampSec, errorType, severity, description, proposedFix.")
             }
 
-            val response = withTimeout(60_000L) {
-                vocalErrorModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    vocalErrorModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val diagnosis = json.optString("overallDiagnosis", "")
             val arr = json.optJSONArray("issues")
             val issues = if (arr != null) {
@@ -467,13 +478,17 @@ class CloudAiService(private val context: Context) {
                 appendLine("Current scores (0-100): Overall=${scorecard.overallScore}, Pitch=${scorecard.pitchScore}, Timing=${scorecard.timingScore}, Rhythm=${scorecard.rhythmScore}, VoiceQuality=${scorecard.voiceQualityScore}.")
                 appendLine("Recent history: $historyTrend")
                 appendLine("Give 3 concise, practical singing technique tips. Do NOT suggest a separate curriculum or exercise course.")
+                appendLine("Return JSON keys: headline, tips[].")
                 appendLine("Language: ${if (isBurmeseUi) "Burmese (Myanmar Unicode)" else "English"}.")
             }
 
-            val response = withTimeout(60_000L) {
-                coachModel.generateContent(prompt)
+            val raw = withTimeout(60_000L) {
+                generateCloudJson(prompt) {
+                    coachModel.generateContent(prompt).text
+                        ?: throw IllegalStateException("Empty Firebase AI response.")
+                }
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty model response."))
+            val json = JSONObject(raw)
             val headline = json.optString("headline", "")
             val tipsArr = json.optJSONArray("tips")
             val tips = if (tipsArr != null) {
@@ -532,6 +547,18 @@ class CloudAiService(private val context: Context) {
             "On-Device Vocal Summary: ${scorecard.overallScore}/100"
         }
         return headline to tips
+    }
+
+    private suspend fun generateCloudJson(
+        prompt: String,
+        firebaseFallback: suspend () -> String
+    ): String {
+        val keyStore = GeminiApiKeyStore(context)
+        return if (keyStore.hasKey()) {
+            GeminiApiConnectionTester.generateJson(context, prompt)
+        } else {
+            firebaseFallback()
+        }
     }
 
     private fun createTempCloudPayload(name: String, content: String): File {
