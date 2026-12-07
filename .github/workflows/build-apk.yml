@@ -187,5 +187,7 @@ jobs:
             audio-evidence/
             app/build/outputs/androidTest-results/connected/debug/
             app/build/reports/androidTests/connected/debug/
+            app/build/outputs/apk/debug/
+            app/build/outputs/apk/androidTest/debug/
           if-no-files-found: warn
           retention-days: 14
