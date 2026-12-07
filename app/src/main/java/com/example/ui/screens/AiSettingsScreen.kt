@@ -90,7 +90,10 @@ fun AiSettingsScreen(language: AppLanguage) {
         } else if (isMy) "API Key မသိမ်းဆည်းရသေးပါ။" else "No API key saved.",
             style = MaterialTheme.typography.bodySmall)
         Button(onClick = {
-            runCatching { store.save(apiKey) }.onSuccess {
+            runCatching {
+                store.save(apiKey)
+                prefs.edit().putString("model", model.trim()).apply()
+            }.onSuccess {
                 hasSavedKey = true
                 apiKey = ""
                 status = if (isMy) "API Key ကို လုံခြုံစွာ သိမ်းဆည်းပြီးပါပြီ။" else "API key saved on this device."
