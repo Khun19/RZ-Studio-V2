@@ -2,9 +2,9 @@ name: RZ Studio V2 Android Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/autonomous-adapter-task-planner]
   pull_request:
-    branches: [main, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety]
+    branches: [main, feat/autonomous-registry-policy-core, feat/voice-recording-and-mix-ux, feat/lyrics-lrc-import, feat/automatic-lyrics-discovery, fix/lyrics-match-and-import-safety]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup JDK
         uses: actions/setup-java@v4
