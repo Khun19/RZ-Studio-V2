@@ -16,10 +16,10 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
           "full_name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
-          "adapter": { "type": "string", "minLength": 1 },
+          "adapter": { "const": "android-gradle" },
           "default_branch": { "type": "string", "minLength": 1 },
           "enabled": { "type": "boolean" },
-          "policy_profile": { "type": "string", "minLength": 1 },
+          "policy_profile": { "const": "read-only-phase-1" },
           "labels": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
         }
       }
