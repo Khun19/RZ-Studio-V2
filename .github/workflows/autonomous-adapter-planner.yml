@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feat/autonomous-adapter-task-planner
+  pull_request:
+    branches:
+      - feat/autonomous-registry-policy-core
   workflow_dispatch:
 
 permissions:
