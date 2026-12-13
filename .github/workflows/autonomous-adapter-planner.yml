@@ -1,0 +1,30 @@
+name: Autonomous Adapter and Planner Tests
+
+on:
+  push:
+    branches:
+      - feat/autonomous-adapter-task-planner
+  pull_request:
+    branches:
+      - feat/autonomous-registry-policy-core
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  adapter-planner-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run adapter and planner tests
+        run: node --test scripts/autonomous-engineering/planner.test.mjs scripts/autonomous-engineering/registry.test.mjs
+      - name: Validate registry JSON
+        run: node -e "const fs=require('node:fs'); const r=JSON.parse(fs.readFileSync('config/autonomous-engineering/repositories.json','utf8')); if(r.schema_version!==1 || !Array.isArray(r.repositories)) process.exit(1); console.log('registry JSON valid')"
