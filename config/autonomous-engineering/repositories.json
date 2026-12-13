@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "repositories": [
+    {
+      "id": "rz-studio-v2",
+      "full_name": "Khun19/RZ-Studio-V2",
+      "adapter": "android-gradle",
+      "default_branch": "main",
+      "enabled": true,
+      "policy_profile": "read-only-phase-1",
+      "labels": ["android", "kotlin", "gradle", "initial-proving-repository"]
+    }
+  ]
+}
