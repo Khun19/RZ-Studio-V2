@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "mode": "read_only",
+  "repositories": [
+    {
+      "full_name": "Khun19/RZ-Studio-V2",
+      "role": "initial_proving_repository",
+      "adapter": "android-gradle",
+      "enabled": true,
+      "permissions": {
+        "inspect": true,
+        "create_branch": false,
+        "modify_files": false,
+        "open_pull_request": false,
+        "rerun_workflows": false,
+        "approve": false,
+        "merge": false,
+        "deploy": false
+      },
+      "constraints": {
+        "auto_merge": false,
+        "protected_branch_writes": false,
+        "allow_force_push": false,
+        "allow_destructive_reset": false
+      }
+    }
+  ],
+  "expansion_policy": "Add repositories only after explicit owner authorization and adapter-specific policy review."
+}
