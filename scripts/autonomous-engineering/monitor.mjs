@@ -7,14 +7,15 @@ import { writeFile } from "node:fs/promises";
 
 const API = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
 const REPO = process.env.GITHUB_REPOSITORY;
-const TOKEN = process.env.GITHUB_TOKEN;
 
 async function api(path, options = {}) {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error("GITHUB_TOKEN is required");
   const response = await fetch(`${API}${path}`, {
     ...options,
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${TOKEN}`,
+      Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": "2022-11-28",
       ...(options.headers || {}),
     },
@@ -49,7 +50,6 @@ function accessState(error) {
 }
 
 export async function buildReport({ repo = REPO, now = new Date().toISOString() } = {}) {
-  if (!TOKEN) throw new Error("GITHUB_TOKEN is required");
   if (!repo || !/^[^/]+\/[^/]+$/.test(repo)) throw new Error("GITHUB_REPOSITORY must be owner/name");
 
   const [metadata, pulls, workflowRuns] = await Promise.all([
