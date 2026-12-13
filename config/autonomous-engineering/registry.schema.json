@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rz-studio.invalid/schemas/repository-registry.schema.json",
+  "title": "Autonomous Engineering Repository Registry",
+  "type": "object",
+  "required": ["schema_version", "repositories"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "full_name", "adapter", "default_branch", "enabled", "policy_profile"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+          "full_name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+          "adapter": { "type": "string", "minLength": 1 },
+          "default_branch": { "type": "string", "minLength": 1 },
+          "enabled": { "type": "boolean" },
+          "policy_profile": { "type": "string", "minLength": 1 },
+          "labels": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+        }
+      }
+    }
+  }
+}
