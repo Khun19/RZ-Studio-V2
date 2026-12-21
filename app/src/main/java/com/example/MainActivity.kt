@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val language by viewModel.language.collectAsStateWithLifecycle()
             val orientationLocked by viewModel.orientationLocked.collectAsStateWithLifecycle()
+            val aiOperatingMode by viewModel.aiOperatingMode.collectAsStateWithLifecycle()
             val consentRequest by viewModel.pendingConsentRequest.collectAsStateWithLifecycle()
             val statusToast by viewModel.statusToast.collectAsStateWithLifecycle()
 
@@ -146,10 +147,12 @@ class MainActivity : ComponentActivity() {
                                 language = language,
                                 themeMode = themeMode,
                                 orientationLocked = orientationLocked,
+                                aiOperatingMode = aiOperatingMode,
                                 capabilities = viewModel.capabilities,
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onSelectTheme = { viewModel.selectTheme(it) },
-                                onToggleOrientationLock = { viewModel.toggleOrientationLock() }
+                                onToggleOrientationLock = { viewModel.toggleOrientationLock() },
+                                onSelectAiMode = { viewModel.setAiOperatingMode(it) }
                             )
                         },
                         bottomBar = {

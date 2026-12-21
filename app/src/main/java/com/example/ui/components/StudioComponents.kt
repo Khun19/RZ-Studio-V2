@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.privacy.AiOperatingMode
 import com.example.privacy.CloudAiConsentRequest
 import com.example.privacy.DeviceCapabilities
 import com.example.ui.i18n.AppLanguage
@@ -90,13 +91,16 @@ fun StudioTopBar(
     language: AppLanguage,
     themeMode: StudioThemeMode,
     orientationLocked: Boolean,
+    aiOperatingMode: AiOperatingMode,
     capabilities: DeviceCapabilities,
     onToggleLanguage: () -> Unit,
     onSelectTheme: (StudioThemeMode) -> Unit,
-    onToggleOrientationLock: () -> Unit
+    onToggleOrientationLock: () -> Unit,
+    onSelectAiMode: (AiOperatingMode) -> Unit
 ) {
     val ext = LocalStudioColors.current
     var themeMenuOpen by remember { mutableStateOf(false) }
+    var aiModeMenuOpen by remember { mutableStateOf(false) }
     val isBurmese = language == AppLanguage.BURMESE
 
     Surface(
@@ -183,6 +187,50 @@ fun StudioTopBar(
                             contentDescription = if (orientationLocked) strings.orientationLocked else strings.orientationAuto,
                             tint = if (orientationLocked) ext.warnAmber else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    // AI Operating Mode Selector (Auto / Cloud AI / Local Only)
+                    Box {
+                        IconButton(
+                            onClick = { aiModeMenuOpen = true },
+                            modifier = Modifier.testTag("ai_mode_selector_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudQueue,
+                                contentDescription = if (isBurmese) aiOperatingMode.labelMy else aiOperatingMode.labelEn,
+                                tint = if (aiOperatingMode == AiOperatingMode.LOCAL_ONLY) {
+                                    ext.safeEmerald
+                                } else {
+                                    ext.accentCyan
+                                }
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = aiModeMenuOpen,
+                            onDismissRequest = { aiModeMenuOpen = false }
+                        ) {
+                            AiOperatingMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = if (isBurmese) mode.labelMy else mode.labelEn,
+                                                fontWeight = if (mode == aiOperatingMode) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            Text(
+                                                text = if (isBurmese) mode.descriptionMy else mode.descriptionEn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        onSelectAiMode(mode)
+                                        aiModeMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
                     }
 
                     // Theme Selector

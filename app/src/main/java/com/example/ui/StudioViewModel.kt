@@ -52,7 +52,10 @@ import com.example.lyrics.BuiltInStudioSong
 import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricViewMode
 import com.example.lyrics.MyanmarSyllableSegmenter
+import com.example.privacy.AiModeRouter
 import com.example.privacy.AiOperationState
+import com.example.privacy.AiOperatingMode
+import com.example.privacy.AiRouteDecision
 import com.example.privacy.CloudAiConsentRequest
 import com.example.privacy.CloudAiService
 import com.example.privacy.CloudAiTaskType
@@ -117,6 +120,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _orientationLocked = MutableStateFlow(false)
     val orientationLocked: StateFlow<Boolean> = _orientationLocked.asStateFlow()
+
+    // AI Operating Mode (Auto / Cloud AI / Local Only)
+    private val _aiOperatingMode = MutableStateFlow(AiOperatingMode.AUTO)
+    val aiOperatingMode: StateFlow<AiOperatingMode> = _aiOperatingMode.asStateFlow()
 
     // Policy D Consent Modal
     private val _pendingConsentRequest = MutableStateFlow<CloudAiConsentRequest?>(null)
@@ -303,6 +310,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 runCatching { AppLanguage.valueOf(name) }.getOrNull()?.let { _language.value = it }
             }
             prefs[KEY_ORIENTATION_LOCK]?.let { _orientationLocked.value = it }
+            prefs[KEY_AI_MODE]?.let { name ->
+                runCatching { AiOperatingMode.valueOf(name) }.getOrNull()?.let { _aiOperatingMode.value = it }
+            }
         }
     }
 
@@ -326,6 +336,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _orientationLocked.value = next
         viewModelScope.launch {
             appContext.studioPrefs.edit { it[KEY_ORIENTATION_LOCK] = next }
+        }
+    }
+
+    fun setAiOperatingMode(mode: AiOperatingMode) {
+        _aiOperatingMode.value = mode
+        viewModelScope.launch {
+            appContext.studioPrefs.edit { it[KEY_AI_MODE] = mode.name }
         }
     }
 
@@ -390,11 +407,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _lyricOffsetMs.value = offsetMs.coerceIn(-3000L, 3000L)
     }
 
+    /**
+     * Applies the user's AI operating mode before any AI task. Cloud runs still require
+     * explicit per-task consent; Local Only never shows the cloud consent dialog.
+     */
+    private fun dispatchAiTask(
+        taskType: CloudAiTaskType,
+        onDevice: () -> Unit,
+        onCloud: () -> Unit,
+        onUnavailable: (String) -> Unit
+    ) {
+        val decision = AiModeRouter.resolve(
+            mode = _aiOperatingMode.value,
+            cloudConfigured = cloudAiService.isCloudConfigured(),
+            networkAvailable = cloudAiService.isNetworkAvailable()
+        )
+        when (decision) {
+            AiRouteDecision.OnDevice -> onDevice()
+            AiRouteDecision.CloudWithConsent -> _pendingConsentRequest.value = CloudAiConsentRequest(
+                taskType = taskType,
+                onApproveCloud = onCloud,
+                onUseOnDeviceFallback = onDevice
+            )
+            AiRouteDecision.CloudUnavailable -> onUnavailable(
+                AiModeRouter.cloudUnavailableMessage(_language.value == AppLanguage.BURMESE)
+            )
+        }
+    }
+
     fun requestLyricVerificationWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
+        dispatchAiTask(
             taskType = CloudAiTaskType.LYRIC_VERIFICATION,
-            onApproveCloud = { runLyricVerificationCloud() },
-            onUseOnDeviceFallback = { runLyricVerificationOnDevice() }
+            onDevice = { runLyricVerificationOnDevice() },
+            onCloud = { runLyricVerificationCloud() },
+            onUnavailable = { message -> _lyricVerifyState.value = AiOperationState.Error(message) }
         )
     }
 
@@ -666,10 +712,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setCoverQuality(quality: CoverQuality) { _coverQuality.value = quality }
 
     fun requestGenerateCoverWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
+        dispatchAiTask(
             taskType = CloudAiTaskType.COVER_ARRANGEMENT,
-            onApproveCloud = { generateCoverCloud() },
-            onUseOnDeviceFallback = { generateCoverOnDevice() }
+            onDevice = { generateCoverOnDevice() },
+            onCloud = { generateCoverCloud() },
+            onUnavailable = { message -> _coverPlanState.value = AiOperationState.Error(message) }
         )
     }
 
@@ -793,10 +840,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun setAbCompareProcessed(processed: Boolean) { _abCompareProcessed.value = processed }
 
     fun requestVocalErrorScanWithConsent() {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
+        dispatchAiTask(
             taskType = CloudAiTaskType.VOCAL_ERROR_DETECTION,
-            onApproveCloud = { runVocalErrorScanCloud() },
-            onUseOnDeviceFallback = { runVocalErrorScanOnDevice() }
+            onDevice = { runVocalErrorScanOnDevice() },
+            onCloud = { runVocalErrorScanCloud() },
+            onUnavailable = { message -> _errorScanState.value = AiOperationState.Error(message) }
         )
     }
 
@@ -1006,10 +1054,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Vocal Coach Tab ---
     fun requestAiCoachTipsWithConsent(latestScorecard: PerformanceScorecard) {
-        _pendingConsentRequest.value = CloudAiConsentRequest(
+        dispatchAiTask(
             taskType = CloudAiTaskType.COACH_INSIGHTS,
-            onApproveCloud = { runCoachInsightsCloud(latestScorecard) },
-            onUseOnDeviceFallback = { runCoachInsightsOnDevice(latestScorecard) }
+            onDevice = { runCoachInsightsOnDevice(latestScorecard) },
+            onCloud = { runCoachInsightsCloud(latestScorecard) },
+            onUnavailable = { message -> _coachInsightState.value = AiOperationState.Error(message) }
         )
     }
 
@@ -1192,5 +1241,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         private val KEY_THEME = stringPreferencesKey("theme_mode")
         private val KEY_LANG = stringPreferencesKey("app_language")
         private val KEY_ORIENTATION_LOCK = booleanPreferencesKey("orientation_locked")
+        private val KEY_AI_MODE = stringPreferencesKey("ai_operating_mode")
     }
 }

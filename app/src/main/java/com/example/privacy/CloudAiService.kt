@@ -1,6 +1,8 @@
 package com.example.privacy
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.example.ai_cover.AiCoverArrangementPlan
 import com.example.ai_cover.CoverStyle
@@ -16,6 +18,7 @@ import com.example.lyrics.LyricLine
 import com.example.lyrics.LyricWord
 import com.example.lyrics.MyanmarSyllableSegmenter
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ThinkingLevel
@@ -40,6 +43,19 @@ private const val MODEL_NAME = "gemini-4-carbon"
  * - Provides deterministic on-device fallbacks for offline & low-RAM operation.
  */
 class CloudAiService(private val context: Context) {
+
+    /** True when a cloud AI provider is configured for this build (Firebase AI Logic). */
+    fun isCloudConfigured(): Boolean =
+        runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+
+    /** True when the device currently has network access for a cloud AI request. */
+    fun isNetworkAvailable(): Boolean {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
 
     private val lyricVerificationSchema = Schema.obj(
         properties = mapOf(
