@@ -88,6 +88,14 @@ class LowLatencyAudioEngine(
         currentTargetPitchHz = freqHz.coerceIn(70f, 900f)
     }
 
+    /** Song root currently used for pitch scoring. */
+    val targetPitchHz: Float get() = currentTargetPitchHz
+
+    /** Backing track loaded for playback, so the mix stage can render it too. */
+    val backingSourceFile: File? get() = currentBackingFile
+
+    val backingSourceUri: Uri? get() = currentBackingUri
+
     fun setLiveMonitoringActive(active: Boolean) {
         liveMonitoringActive = active
     }

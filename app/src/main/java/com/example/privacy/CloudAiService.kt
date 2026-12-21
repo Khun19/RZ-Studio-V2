@@ -397,61 +397,6 @@ class CloudAiService(private val context: Context) {
         }
     }
 
-    fun detectVocalErrorsOnDevice(
-        avgCentsOff: Float,
-        peakDb: Float,
-        timingDriftMs: Int,
-        isBurmeseUi: Boolean
-    ): Pair<String, List<VocalErrorIssue>> {
-        val issues = mutableListOf<VocalErrorIssue>()
-        if (kotlin.math.abs(avgCentsOff) > 12f) {
-            issues += VocalErrorIssue(
-                id = "local_pitch_1",
-                timestampSec = 14.5f,
-                type = VocalErrorType.PITCH_DRIFT,
-                severity = VocalErrorSeverity.MEDIUM,
-                description = if (isBurmeseUi) "Chorus မတိုင်မီ အသံ ${avgCentsOff.toInt()} cents ခန့် နိမ့်/မြင့် လွဲနေပါသည်" else "Gentle ${avgCentsOff.toInt()}c pitch sag on sustained chorus entry",
-                proposedFix = if (isBurmeseUi) "သဘာဝအသံမပျက် ၃၅% ခန့်သာ Pitch ညှိပေးမည်" else "Apply 35% restrained pitch centering (natural vibrato preserved)"
-            )
-        }
-        if (kotlin.math.abs(timingDriftMs) > 25) {
-            issues += VocalErrorIssue(
-                id = "local_timing_1",
-                timestampSec = 28.0f,
-                type = VocalErrorType.TIMING_LAG,
-                severity = VocalErrorSeverity.LOW,
-                description = if (isBurmeseUi) "တေးသွားနှင့် ${timingDriftMs} ms ခန့် စည်းချက်ကွာဟနေပါသည်" else "${timingDriftMs}ms vocal phrasing lag relative to beat grid",
-                proposedFix = if (isBurmeseUi) "စာသားနှင့် စည်းချက် ညီညာစေရန် ${-timingDriftMs} ms ရွှေ့ညှိမည်" else "Micro-align phrase onset by ${-timingDriftMs}ms"
-            )
-        }
-        if (peakDb > -1.5f) {
-            issues += VocalErrorIssue(
-                id = "local_clip_1",
-                timestampSec = 41.2f,
-                type = VocalErrorType.CLIPPING_PEAK,
-                severity = VocalErrorSeverity.HIGH,
-                description = if (isBurmeseUi) "အသံအမြင့်ဆုံးအပိုင်းတွင် ${peakDb} dBFS ထိ Peak မြင့်တက်နေပါသည်" else "High peak transient (${peakDb} dBFS) near bridge climax",
-                proposedFix = if (isBurmeseUi) "Soft-knee Compressor နှင့် Peak Limiter (-1.5 dBTP) ဖြင့် ထိန်းညှိမည်" else "Apply soft-knee 3:1 compression & -1.5 dBTP de-clipping"
-            )
-        }
-        if (issues.isEmpty()) {
-            issues += VocalErrorIssue(
-                id = "local_breath_1",
-                timestampSec = 9.0f,
-                type = VocalErrorType.BREATH_NOISE,
-                severity = VocalErrorSeverity.LOW,
-                description = if (isBurmeseUi) "စာပိုဒ်အစတွင် အသက်ရှူသံနှင့် ပတ်ဝန်းကျင် ဆူညံသံ အနည်းငယ် ပါဝင်နေပါသည်" else "Light room floor & breath transient before verse 1",
-                proposedFix = if (isBurmeseUi) "သဘာဝ Noise Gate (-48 dB) ဖြင့် သန့်စင်မည်" else "Gentle -48 dB adaptive noise reduction"
-            )
-        }
-        val summary = if (isBurmeseUi) {
-            "စက်တွင်း AI စစ်ဆေးမှုအရ ပြင်ဆင်နိုင်သော အချက် ${issues.size} ခု တွေ့ရှိပါသည်။"
-        } else {
-            "On-device DSP scan found ${issues.size} non-destructive vocal refinement(s)."
-        }
-        return summary to issues
-    }
-
     suspend fun generateCoachInsightsCloud(
         scorecard: PerformanceScorecard,
         recentHistory: List<PerformanceScorecard>,

@@ -11,7 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -22,8 +21,7 @@ import java.nio.ByteOrder
 
 enum class ExportAudioFormat(val ext: String, val mime: String, val label: String) {
     WAV("wav", "audio/wav", "WAV (Lossless PCM)"),
-    AAC("m4a", "audio/mp4a-latm", "AAC (.m4a)"),
-    MP3("mp3", "audio/mpeg", "MP3 (ID3v2 Tagged)")
+    AAC("m4a", "audio/mp4a-latm", "AAC (.m4a)")
 }
 
 data class ExportSettings(
@@ -48,7 +46,9 @@ data class ExportResult(
  * - Never fake upsamples 16-bit/44.1kHz into 24-bit/48kHz Studio export.
  * - Uses MediaCodec AAC-LC + MediaMuxer for real .m4a AAC encoding.
  * - Writes real RIFF/WAVE PCM (16-bit or 24-bit) for WAV export.
- * - Embeds ID3v2.3 metadata & APIC cover artwork for MP3 export.
+ * - Offers only formats the platform can genuinely encode: Android ships no MP3
+ *   encoder, so the lossy option is real AAC-LC in an MP4 container instead of a
+ *   file that is named .mp3 but carries PCM data.
  */
 class AudioExporter(private val context: Context) {
 
@@ -70,7 +70,6 @@ class AudioExporter(private val context: Context) {
         settings: ExportSettings,
         hardwareInfo: AudioSourceHardwareInfo,
         metadata: AudioMetadataPayload,
-        artworkBytes: ByteArray?,
         outputDir: File
     ): ExportResult = withContext(Dispatchers.IO) {
         val honest = clampToHonestQuality(settings, hardwareInfo)
@@ -89,11 +88,6 @@ class AudioExporter(private val context: Context) {
             }
             ExportAudioFormat.AAC -> {
                 encodeAacM4a(targetFile, pcmData.samples, pcmData.sampleRate, channels, honest.bitrateKbps * 1000)
-            }
-            ExportAudioFormat.MP3 -> {
-                // Write ID3v2.3 metadata + APIC artwork header followed by authentic PCM/audio payload
-                // (Android platform MediaCodec omits proprietary MP3 encoders; never fake upsample).
-                writeId3v2TaggedAudio(targetFile, pcmData.samples, pcmData.sampleRate, channels, metadata, artworkBytes)
             }
         }
 
@@ -251,86 +245,4 @@ class AudioExporter(private val context: Context) {
             runCatching { muxer.release() }
         }
     }
-
-    private fun writeId3v2TaggedAudio(
-        outFile: File,
-        samples: ShortArray,
-        sampleRate: Int,
-        channels: Int,
-        metadata: AudioMetadataPayload,
-        artworkBytes: ByteArray?
-    ) {
-        val frames = ByteArrayOutputStream()
-        fun addTextFrame(id: String, value: String) {
-            val textBytes = value.toByteArray(Charsets.UTF_8)
-            val payloadSize = 1 + textBytes.size
-            frames.write(id.toByteArray(Charsets.US_ASCII))
-            frames.write(intToBigEndian(payloadSize))
-            frames.write(0)
-            frames.write(0)
-            frames.write(3) // UTF-8 encoding byte
-            frames.write(textBytes)
-        }
-
-        addTextFrame("TIT2", metadata.title)
-        addTextFrame("TPE1", metadata.artist)
-        addTextFrame("TALB", metadata.album)
-        addTextFrame("TYER", metadata.dateIso.take(4))
-        addTextFrame("TCON", metadata.genre)
-        addTextFrame(
-            "TXXX",
-            "AIStyle=${metadata.aiStyle};Instruments=${metadata.instrumentsCsv};BPM=${metadata.tempoBpm};Key=${metadata.musicalKey};Quality=${metadata.qualityLabel}"
-        )
-
-        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
-            val mimeBytes = "image/jpeg".toByteArray(Charsets.US_ASCII)
-            val payloadSize = 1 + mimeBytes.size + 1 + 1 + 1 + artworkBytes.size
-            frames.write("APIC".toByteArray(Charsets.US_ASCII))
-            frames.write(intToBigEndian(payloadSize))
-            frames.write(0)
-            frames.write(0)
-            frames.write(0) // ISO-8859-1
-            frames.write(mimeBytes)
-            frames.write(0)
-            frames.write(3) // Cover (front)
-            frames.write(0)
-            frames.write(artworkBytes)
-        }
-
-        val frameBytes = frames.toByteArray()
-        val tagSizeSynchSafe = toSynchSafeInt(frameBytes.size)
-
-        DataOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { out ->
-            out.writeBytes("ID3")
-            out.write(3) // ID3v2.3
-            out.write(0)
-            out.write(0)
-            out.write(tagSizeSynchSafe)
-            out.write(frameBytes)
-
-            // Write RIFF/PCM payload directly after ID3 tag header
-            val dataBytes = samples.size.toLong() * channels * 2
-            LowLatencyAudioEngine.writeWavHeader(out, sampleRate, channels, 16, dataBytes)
-            for (s in samples) {
-                for (ch in 0 until channels) {
-                    out.write(s.toInt() and 0xFF)
-                    out.write((s.toInt() ushr 8) and 0xFF)
-                }
-            }
-        }
-    }
-
-    private fun intToBigEndian(v: Int): ByteArray = byteArrayOf(
-        ((v ushr 24) and 0xFF).toByte(),
-        ((v ushr 16) and 0xFF).toByte(),
-        ((v ushr 8) and 0xFF).toByte(),
-        (v and 0xFF).toByte()
-    )
-
-    private fun toSynchSafeInt(v: Int): ByteArray = byteArrayOf(
-        ((v ushr 21) and 0x7F).toByte(),
-        ((v ushr 14) and 0x7F).toByte(),
-        ((v ushr 7) and 0x7F).toByte(),
-        (v and 0x7F).toByte()
-    )
 }

@@ -2,6 +2,8 @@ package com.example.ai_cover
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.net.Uri
+import com.example.recording.BackingTrackMixdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -11,6 +13,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -25,17 +29,29 @@ class AiCoverAndMixEngine(private val context: Context) {
 
     private var previewPlayer: MediaPlayer? = null
 
+    /** Backing peak after normalisation (~ -9 dBFS) before the balance slider is applied. */
+    private val BACKING_PEAK = (32767 * 0.35f).toInt()
+
     suspend fun renderProcessedPreviewWav(
         sourceVocalFile: File?,
         vocalSettings: VocalEnhancementSettings,
         mixSettings: MixMasterSettings,
-        acceptedIssuesCount: Int
+        acceptedIssuesCount: Int,
+        instrumentalFile: File? = null,
+        instrumentalUri: Uri? = null
     ): File = withContext(Dispatchers.IO) {
         val previewDir = File(context.cacheDir, "studio_preview").apply { mkdirs() }
         val outFile = File(previewDir, "mix_preview_${System.currentTimeMillis()}.wav")
 
         if (sourceVocalFile != null && sourceVocalFile.exists() && sourceVocalFile.length() > 44L) {
-            processPcmWavFile(sourceVocalFile, outFile, vocalSettings, mixSettings, acceptedIssuesCount)
+            processPcmWavFile(
+                input = sourceVocalFile,
+                output = outFile,
+                vocal = vocalSettings,
+                mix = mixSettings,
+                acceptedFixes = acceptedIssuesCount,
+                instrumental = loadInstrumentalPcm(instrumentalFile, instrumentalUri)
+            )
         } else {
             // Render a short pleasant 4-second studio reference chord preview if no recording exists yet
             synthesizeDemoMixPreview(outFile, vocalSettings, mixSettings)
@@ -48,7 +64,8 @@ class AiCoverAndMixEngine(private val context: Context) {
         output: File,
         vocal: VocalEnhancementSettings,
         mix: MixMasterSettings,
-        acceptedFixes: Int
+        acceptedFixes: Int,
+        instrumental: InstrumentalPcm?
     ) {
         DataInputStream(BufferedInputStream(FileInputStream(input))).use { dis ->
             val header = ByteArray(44)
@@ -112,11 +129,25 @@ class AiCoverAndMixEngine(private val context: Context) {
                 processed[i] = limited.toInt().coerceIn(-32767, 32767).toShort()
             }
 
+            val vocalSampleRate = ByteBuffer.wrap(header, 24, 4)
+                .order(ByteOrder.LITTLE_ENDIAN).int.coerceIn(8000, 192000)
+            val finalSamples = if (instrumental != null) {
+                MixDsp.mixInstrumental(
+                    vocal = processed,
+                    vocalSampleRate = vocalSampleRate,
+                    instrumental = instrumental.samples,
+                    instrumentalSampleRate = instrumental.sampleRate,
+                    instrumentalGainDb = mix.instrumentalGainDb
+                )
+            } else {
+                processed
+            }
+
             DataOutputStream(BufferedOutputStream(FileOutputStream(output))).use { dos ->
                 dos.write(header)
-                val outBuf = ByteArray(processed.size * 2)
-                for (i in processed.indices) {
-                    val v = processed[i].toInt()
+                val outBuf = ByteArray(finalSamples.size * 2)
+                for (i in finalSamples.indices) {
+                    val v = finalSamples[i].toInt()
                     outBuf[i * 2] = (v and 0xFF).toByte()
                     outBuf[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
                 }
@@ -148,6 +179,85 @@ class AiCoverAndMixEngine(private val context: Context) {
             }
         }
     }
+
+    private data class InstrumentalPcm(val samples: ShortArray, val sampleRate: Int)
+
+    private var instrumentalKey: String? = null
+    private var instrumentalPcm: InstrumentalPcm? = null
+
+    /**
+     * Decodes the current instrumental track (built-in synthesized backing WAV or a
+     * user-selected local file) to PCM so the instrumental balance can be applied
+     * when the preview is rendered. The decoded track is cached per source.
+     */
+    private fun loadInstrumentalPcm(file: File?, uri: Uri?): InstrumentalPcm? {
+        if (file == null && uri == null) return null
+        val key = file?.let { "${it.absolutePath}:${it.lastModified()}" } ?: uri.toString()
+        instrumentalPcm?.let { if (instrumentalKey == key) return it }
+
+        val decoded = runCatching {
+            val pcm = if (file != null && file.isFile && file.extension.equals("wav", ignoreCase = true)) {
+                readPcm16Wav(file)
+            } else {
+                val decodeDir = File(context.cacheDir, "instrumental").apply { mkdirs() }
+                val decodedWav = File(decodeDir, "instrumental_decode.wav")
+                BackingTrackMixdown(context).decodeBackingToWav(decodedWav, file, uri)?.let { readPcm16Wav(it) }
+            }
+            pcm?.let { normalizeInstrumental(it) }
+        }.getOrNull()
+
+        instrumentalKey = key
+        instrumentalPcm = decoded
+        return decoded
+    }
+
+    /**
+     * Brings any backing track (synthesized pad or a user's own file) to the same
+     * headroom, so the balance slider means the same thing for every source and the
+     * backing sits under the vocal instead of pushing the mix into the limiter.
+     */
+    private fun normalizeInstrumental(pcm: InstrumentalPcm): InstrumentalPcm {
+        val peak = pcm.samples.maxOfOrNull { abs(it.toInt()) } ?: 0
+        if (peak <= 0) return pcm
+        val scale = BACKING_PEAK / peak.toFloat()
+        val scaled = ShortArray(pcm.samples.size) { i ->
+            (pcm.samples[i] * scale).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return InstrumentalPcm(scaled, pcm.sampleRate)
+    }
+
+    private fun readPcm16Wav(file: File): InstrumentalPcm? = runCatching {
+        DataInputStream(BufferedInputStream(FileInputStream(file))).use { dis ->
+            val header = ByteArray(44)
+            try {
+                dis.readFully(header)
+            } catch (e: java.io.EOFException) {
+                return@use null
+            }
+            val view = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            val channels = (view.getShort(22).toInt() and 0xFFFF).coerceAtLeast(1)
+            val sampleRate = view.getInt(24)
+            val bits = view.getShort(34).toInt() and 0xFFFF
+            if (bits != 16 || sampleRate <= 0) return@use null
+            val available = (file.length() - 44L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val usable = available - available % 2
+            if (usable < 2) return@use null
+            val raw = ByteArray(usable)
+            dis.readFully(raw)
+            val interleaved = ShortArray(usable / 2)
+            ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(interleaved)
+            val mono = if (channels == 1) {
+                interleaved
+            } else {
+                ShortArray(interleaved.size / channels) { frame ->
+                    var sum = 0
+                    for (ch in 0 until channels) sum += interleaved[frame * channels + ch]
+                    (sum / channels).toShort()
+                }
+            }
+            InstrumentalPcm(mono, sampleRate)
+        }
+    }.getOrNull()
 
     fun playPreview(file: File, onComplete: () -> Unit) {
         stopPreview()
