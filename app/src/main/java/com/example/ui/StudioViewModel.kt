@@ -31,6 +31,9 @@ import com.example.audio.LowLatencyAudioEngine
 import com.example.coaching.LiveCoachMetrics
 import com.example.coaching.PerformanceScorecard
 import com.example.coaching.VocalCoachEngine
+import com.example.coaching.VocalErrorReporter
+import com.example.coaching.VocalTakeAnalysis
+import com.example.coaching.VocalTakeAnalyzer
 import com.example.library.AppDatabase
 import com.example.library.AudioExporter
 import com.example.library.AudioMetadataPayload
@@ -62,6 +65,7 @@ import com.example.recording.RecordingMode
 import com.example.recording.RecordingSessionManager
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.theme.StudioThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +76,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -717,7 +722,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             sourceVocalFile = _latestRecordedWavFile.value,
             vocalSettings = _vocalSettings.value,
             mixSettings = _mixSettings.value,
-            acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
+            acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true },
+            instrumentalFile = audioEngine.backingSourceFile,
+            instrumentalUri = audioEngine.backingSourceUri
         )
         currentPreviewWavFile = previewFile
         _mixSettings.value = _mixSettings.value.copy(previewReady = true)
@@ -796,14 +803,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private fun runVocalErrorScanCloud() {
         viewModelScope.launch {
             _errorScanState.value = AiOperationState.Running("Scanning vocal take with Gemini 4 Carbon...", isCloud = true)
-            val t = audioEngine.telemetry.value
             val isMy = _language.value == AppLanguage.BURMESE
+            val analysis = analyzeRecordedTake()
+            if (analysis == null) {
+                _errorScanState.value = AiOperationState.Error(noTakeMessage(isMy))
+                return@launch
+            }
             val res = cloudAiService.detectVocalErrorsCloud(
                 trackTitle = _selectedSongTitle.value,
-                avgCentsOff = t.centsOff.takeIf { it != 0f } ?: -16f,
-                peakDb = t.peakDb.takeIf { it > -55f } ?: -1.1f,
-                timingDriftMs = t.timingDriftMs.takeIf { it != 0 } ?: 28,
-                durationSec = (_recordingElapsedMs.value / 1000L).toInt().coerceAtLeast(18),
+                avgCentsOff = analysis.avgCentsOff,
+                peakDb = analysis.peakDb,
+                timingDriftMs = analysis.timingDriftMs,
+                durationSec = analysis.durationSec,
                 isBurmeseUi = isMy
             )
             res.onSuccess { (diagnosis, issues) ->
@@ -819,19 +830,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun runVocalErrorScanOnDevice() {
-        val t = audioEngine.telemetry.value
-        val isMy = _language.value == AppLanguage.BURMESE
-        val (diagnosis, issues) = cloudAiService.detectVocalErrorsOnDevice(
-            avgCentsOff = t.centsOff.takeIf { it != 0f } ?: -15f,
-            peakDb = t.peakDb.takeIf { it > -55f } ?: -1.2f,
-            timingDriftMs = t.timingDriftMs.takeIf { it != 0 } ?: 28,
-            isBurmeseUi = isMy
+        viewModelScope.launch {
+            val isMy = _language.value == AppLanguage.BURMESE
+            _errorScanState.value = AiOperationState.Running("Scanning recorded take on device...", isCloud = false)
+            val analysis = analyzeRecordedTake()
+            if (analysis == null) {
+                _errorScanState.value = AiOperationState.Error(noTakeMessage(isMy))
+                return@launch
+            }
+            val (diagnosis, issues) = VocalErrorReporter.build(analysis, isMy)
+            pushUndoSnapshot(_vocalIssues.value)
+            _vocalIssues.value = if (_errorWorkflow.value == ErrorFixWorkflow.AUTO_FIX_AB) {
+                issues.map { it.copy(accepted = true) }
+            } else issues
+            _errorScanState.value = AiOperationState.Success(diagnosis, usedCloud = false)
+        }
+    }
+
+    /** Measures the recorded take itself; null when there is no take to analyse yet. */
+    private suspend fun analyzeRecordedTake(): VocalTakeAnalysis? = withContext(Dispatchers.IO) {
+        VocalTakeAnalyzer.analyzeWav(
+            file = _latestRecordedWavFile.value,
+            targetRootHz = audioEngine.targetPitchHz,
+            bpm = _manualBpm.value
         )
-        pushUndoSnapshot(_vocalIssues.value)
-        _vocalIssues.value = if (_errorWorkflow.value == ErrorFixWorkflow.AUTO_FIX_AB) {
-            issues.map { it.copy(accepted = true) }
-        } else issues
-        _errorScanState.value = AiOperationState.Success(diagnosis, usedCloud = false)
+    }
+
+    private fun noTakeMessage(isBurmeseUi: Boolean): String = if (isBurmeseUi) {
+        "အသံသွင်းထားသော take မရှိသေးပါ။ အရင်ဆုံး အသံသွင်းပါ။"
+    } else {
+        "No recorded take to scan yet. Record a vocal take first."
     }
 
     fun decideVocalIssue(issueId: String, accept: Boolean) {
@@ -865,7 +893,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Auto Mix, Auto Mastering & Mandatory Preview ---
     fun updateMixSettings(transform: (MixMasterSettings) -> MixMasterSettings) {
-        _mixSettings.value = transform(_mixSettings.value)
+        // A changed balance invalidates the rendered preview: drop it and require a fresh listen.
+        _mixSettings.value = transform(_mixSettings.value).copy(previewReady = false, previewListened = false)
+        currentPreviewWavFile = null
     }
 
     fun runAiAutoMixAndMaster() {
@@ -886,7 +916,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 sourceVocalFile = _latestRecordedWavFile.value,
                 vocalSettings = _vocalSettings.value,
                 mixSettings = updated,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
+                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true },
+                instrumentalFile = audioEngine.backingSourceFile,
+                instrumentalUri = audioEngine.backingSourceUri
             )
             currentPreviewWavFile = file
             _statusToast.value = "Auto Mix & Mastering ready. Listen to Mandatory Preview before saving!"
@@ -904,7 +936,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 sourceVocalFile = _latestRecordedWavFile.value,
                 vocalSettings = _vocalSettings.value,
                 mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
+                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true },
+                instrumentalFile = audioEngine.backingSourceFile,
+                instrumentalUri = audioEngine.backingSourceUri
             ).also { currentPreviewWavFile = it }
 
             val playTarget = if (!_abCompareProcessed.value && _latestRecordedWavFile.value?.exists() == true) {
@@ -929,7 +963,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 sourceVocalFile = _latestRecordedWavFile.value,
                 vocalSettings = _vocalSettings.value,
                 mixSettings = _mixSettings.value,
-                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true }
+                acceptedIssuesCount = _vocalIssues.value.count { it.accepted == true },
+                instrumentalFile = audioEngine.backingSourceFile,
+                instrumentalUri = audioEngine.backingSourceUri
             )
             val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val finalFile = sessionManager.createFinalOutputFile(
@@ -1078,8 +1114,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun exportTrackAudio(
         track: TrackEntity,
-        settings: ExportSettings,
-        artworkBytes: ByteArray?
+        settings: ExportSettings
     ) {
         viewModelScope.launch {
             val meta = AudioMetadataPayload(
@@ -1099,7 +1134,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 settings = settings,
                 hardwareInfo = sourceHardwareInfo.value,
                 metadata = meta,
-                artworkBytes = artworkBytes,
                 outputDir = sessionManager.finalsDir
             )
             _lastExportResult.value = res

@@ -485,12 +485,7 @@ fun LocalLibraryScreen(
             strings = strings,
             onDismiss = { exportingTrack = null },
             onExport = { settings ->
-                val artBytes = tr.artworkUri?.let { uriStr ->
-                    runCatching {
-                        context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
-                    }.getOrNull()
-                }
-                viewModel.exportTrackAudio(tr, settings, artBytes)
+                viewModel.exportTrackAudio(tr, settings)
                 exportingTrack = null
             }
         )
