@@ -1,92 +1,71 @@
 # RZ Studio V2
 
-RZ Studio V2 is an Android music, karaoke, and vocal-recording studio. Its intended operating model is **Hybrid Cloud AI + on-device processing**: cloud-backed AI features are optional, while core audio recording, playback, mixing, and supported local analysis remain available without a cloud connection.
+RZ Studio V2 is an Android karaoke and vocal-recording application under active development. The project aims to let users play a backing track, record vocals, work with lyrics, and mix or export recordings.
 
-## Operating modes
+**Project status:** development / pre-release. This repository does not currently provide a verified stable release APK. Features must be treated as available only when implementation and test evidence are present.
 
-- **Auto** — use an enabled and configured cloud AI provider when available; otherwise use the supported on-device fallback.
-- **Cloud AI** — use the configured cloud provider for supported AI tasks. Requires network access, valid provider configuration, and any required user consent.
-- **Local Only** — do not send AI-task content to a cloud provider; use available on-device processing and local features.
+## Current product direction
 
-Cloud AI availability depends on provider configuration and implementation status. The current source includes Firebase AI Logic integration and on-device fallback methods. A user-managed Gemini API-key settings flow is a separate capability and must not be considered available until it is implemented and tested.
+- Android-first karaoke and vocal recording.
+- Separate backing-track and vocal-track workflows.
+- Practical, non-AI audio controls such as input gain and supported effects.
+- Lyrics display and local lyric-file support.
+- Optional external/API integrations may be added as opt-in capabilities. They are not required for core recording and playback, and no cloud AI feature should be assumed available merely because a provider SDK or configuration exists in source.
 
-## Main product capabilities
+## Feature status
 
-The project is designed around:
+See [Feature status](docs/FEATURE_STATUS.md) for the distinction between verified, in-progress, planned, and unverified functionality. Emulator success does not replace physical-device testing.
 
-- Music playback and vocal recording.
-- Separate backing-track and vocal-track handling, with mixing/export workflows under development.
-- On-device audio processing and vocal-analysis components.
-- Lyrics display and local lyric handling.
-- Optional cloud-assisted lyric verification, cover-arrangement suggestions, vocal diagnostics, and coaching where configured.
-- Explicit consent before cloud AI operations.
+## Android requirements
 
-Feature availability and completion must be verified against the implementation and test evidence. Do not treat planned or experimental features as complete.
+The project currently targets:
 
-## Technology
+- Minimum Android: 12 (API 31)
+- Target Android: API 36
+- Java: 17
+- Gradle Wrapper target: 9.3.1
+- Android SDK Platform: 36.1
+- Android Build-Tools: 36.0.0
 
-- Platform: Android
-- Language: Kotlin
-- UI: Jetpack Compose
-- Minimum Android version: Android 12 (API 31)
-- Target Android version: API 36
-- Gradle Wrapper: 9.3.1
-- Java toolchain: JDK 17
+Keep the versions declared by the project unchanged unless a dedicated, tested dependency-upgrade change is approved.
 
-## Build locally
+## Build
 
-### Requirements
+### GitHub Actions
 
-- JDK 17
-- Android SDK Platform 36.1
-- Android SDK Build-Tools 36.0.0
-- Android SDK Platform-Tools
+Use the repository's **Actions** tab to inspect build runs. Confirm the exact source commit SHA, test job conclusions, APK artifact, and SHA-256 evidence before distributing an APK.
 
-### Build a debug APK
+### Local build
 
-From the repository root:
+The default branch currently needs a checked-in Gradle Wrapper script and wrapper JAR before the standard `./gradlew` commands can be relied on from a clean checkout. Do not substitute an arbitrary system Gradle version. Once the wrapper is present, use:
 
 ```bash
+./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
 
-The debug APK is generated at:
+Expected debug APK path:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### Run unit tests
+## Install an APK
 
-```bash
-./gradlew testDebugUnitTest
-```
+Only install APKs from a release or build artifact whose repository, source commit, build result, and SHA-256 have been checked. See [Installation guide](docs/INSTALLATION.md). A debug APK is for testing and is not a production release.
 
-### Run Android instrumentation tests
+## Security and privacy
 
-Connect an Android device or start an emulator:
+- Never commit API keys, signing keys, passwords, service-account files, or personal access tokens.
+- Do not put secrets in source code, BuildConfig, logs, screenshots, or issue reports.
+- Optional network/API features must disclose what data is sent, require appropriate user action/consent, and explain provider charges where applicable.
+- Keep local-only functionality distinct from network-dependent functionality.
+- Report suspected vulnerabilities privately using [SECURITY.md](SECURITY.md), not a public issue.
 
-```bash
-./gradlew connectedDebugAndroidTest
-```
+## Contributing
 
-## Build with GitHub Actions
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Include the exact tested commit SHA, commands, test results, and limitations. Do not claim a feature is complete without reproducible evidence.
 
-The repository includes Android build and test workflows. Check the **Actions** tab for the exact commit SHA, job conclusions, APK artifact, and build evidence. A passing emulator run does not replace physical-device validation.
+## License
 
-## Cloud AI configuration and security
-
-- The current source includes Firebase AI Logic integration; Firebase project configuration and App Check requirements depend on the selected Firebase setup.
-- Do not commit API keys, Firebase service-account credentials, signing keys, passwords, or debug tokens.
-- A future user-managed Gemini API-key option must store credentials using Android Keystore-backed encryption, redact secrets from logs, and provide add/test/replace/remove controls.
-- Never assume an API key is protected merely because it is stored in app preferences or BuildConfig. A key embedded in an APK can be extracted.
-- Cloud requests must be opt-in, disclose network/data use and possible provider charges, and provide a Local Only mode.
-- Local fallback behavior must be clearly distinguished from cloud-generated results.
-
-## Development status
-
-This project is under active development. Mark a feature complete only when the implementation, relevant automated tests, and runtime evidence support that claim. Keep verified, user-reported, planned, and experimental results clearly separated.
-
-## Versioning and signing
-
-Use the Gradle Wrapper included in this repository. Release signing credentials must be supplied through a secure build environment and must never be committed to source control.
+This project is intended to be released under the Apache License 2.0. See [LICENSE](LICENSE) for the license text. The license applies only to material that the project contributors are authorized to license; third-party libraries, fonts, artwork, music, trademarks, and other assets may have separate terms. Do not assume that the RZ Studio name or logo is licensed for reuse.

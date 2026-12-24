@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a reproducible problem in RZ Studio V2
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include passwords, API keys, private recordings, or personal data."
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      placeholder: "e.g. Redmi ..."
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version / API level
+      placeholder: "e.g. Android 12 / API 31"
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App version or source commit SHA
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and error
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or evidence
+      description: Redact tokens and private information. Do not upload private recordings.
+    validations:
+      required: false
