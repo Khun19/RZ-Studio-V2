@@ -1,0 +1,53 @@
+name: Autonomous Read-only Repository Monitor
+
+on:
+  push:
+    branches:
+      - feat/autonomous-readonly-repository-monitor
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: autonomous-readonly-monitor-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Snapshot repository state
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout monitor implementation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run monitor unit tests
+        run: node --test scripts/autonomous-engineering/monitor.test.mjs
+
+      - name: Collect read-only repository snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          MONITOR_OUTPUT: autonomous-monitor-report.json
+        run: node scripts/autonomous-engineering/monitor.mjs
+
+      - name: Upload monitor evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonomous-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          path: autonomous-monitor-report.json
+          if-no-files-found: error
+          retention-days: 30
