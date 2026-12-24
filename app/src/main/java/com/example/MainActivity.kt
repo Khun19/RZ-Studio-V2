@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -56,6 +57,7 @@ import com.example.ui.screens.AiCoverMixScreen
 import com.example.ui.screens.LocalLibraryScreen
 import com.example.ui.screens.StudioScreen
 import com.example.ui.screens.VocalCoachScreen
+import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.theme.LocalStudioColors
 import com.example.ui.theme.RzStudioTheme
 
@@ -63,6 +65,7 @@ const val ROUTE_STUDIO = "studio"
 const val ROUTE_AI_COVER_MIX = "ai_cover_mix"
 const val ROUTE_VOCAL_COACH = "vocal_coach"
 const val ROUTE_LIBRARY = "local_library"
+const val ROUTE_AI_SETTINGS = "ai_settings"
 
 private data class StudioNavTab(
     val route: String,
@@ -118,7 +121,8 @@ class MainActivity : ComponentActivity() {
                         StudioNavTab(ROUTE_STUDIO, Icons.Default.Mic, "nav_tab_studio"),
                         StudioNavTab(ROUTE_AI_COVER_MIX, Icons.Default.AutoAwesome, "nav_tab_ai_cover"),
                         StudioNavTab(ROUTE_VOCAL_COACH, Icons.Default.GraphicEq, "nav_tab_vocal_coach"),
-                        StudioNavTab(ROUTE_LIBRARY, Icons.Default.LibraryMusic, "nav_tab_library")
+                        StudioNavTab(ROUTE_LIBRARY, Icons.Default.LibraryMusic, "nav_tab_library"),
+                        StudioNavTab(ROUTE_AI_SETTINGS, Icons.Default.Settings, "nav_tab_ai_settings")
                     )
                 }
 
@@ -126,7 +130,8 @@ class MainActivity : ComponentActivity() {
                     ROUTE_STUDIO -> strings.tabStudio
                     ROUTE_AI_COVER_MIX -> strings.tabAiCoverMix
                     ROUTE_VOCAL_COACH -> strings.tabVocalCoach
-                    else -> strings.tabLibrary
+                    ROUTE_LIBRARY -> strings.tabLibrary
+                    else -> if (isBurmese) "AI ဆက်တင်" else "AI Settings"
                 }
 
                 BoxWithConstraints(
@@ -262,6 +267,9 @@ class MainActivity : ComponentActivity() {
                                             strings = strings,
                                             language = language
                                         )
+                                    }
+                                    composable(ROUTE_AI_SETTINGS) {
+                                        AiSettingsScreen(language = language)
                                     }
                                 }
                             }
