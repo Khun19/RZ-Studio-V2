@@ -64,6 +64,9 @@ class AudioEngine : Closeable {
     fun queuePlaybackPcm(source: FloatBuffer, samples: Int = source.remaining()): Int {
         requireDirectNativeBuffer(source)
         require(samples >= 0 && samples <= source.remaining())
+        require(samples % 2 == 0) {
+            "playback PCM sample count must contain complete interleaved stereo frames"
+        }
         val window = source.slice()
         val queued = nativeQueuePlaybackPcm(requireHandle(), window, samples)
         if (queued > 0) source.position(source.position() + queued)

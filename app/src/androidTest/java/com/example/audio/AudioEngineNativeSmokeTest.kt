@@ -149,6 +149,25 @@ class AudioEngineNativeSmokeTest {
     }
 
     @Test
+    fun playbackPcmQueueRejectsOddSampleCountWithoutAdvancingSource() {
+        AudioEngine().use { engine ->
+            val pcm = directPcm(4)
+            repeat(4) { pcm.put(0.25f) }
+            pcm.flip()
+
+            var rejected = false
+            try {
+                engine.queuePlaybackPcm(pcm, 3)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+
+            assertTrue("Odd stereo sample count must be rejected", rejected)
+            assertEquals("Rejected queue must not consume source samples", 0, pcm.position())
+        }
+    }
+
+    @Test
     fun playbackQueueHonorsBufferPositionAndLimit() {
         AudioEngine().use { engine ->
             val pcm = ByteBuffer.allocateDirect(256 * 4)

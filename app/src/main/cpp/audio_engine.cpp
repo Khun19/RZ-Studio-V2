@@ -559,7 +559,8 @@ Java_com_example_audio_AudioEngine_nativeQueuePlaybackPcm(
     auto *engine = fromHandle(handle);
     auto *address = static_cast<const float *>(env->GetDirectBufferAddress(source));
     const jlong capacity = env->GetDirectBufferCapacity(source);
-    if (engine == nullptr || address == nullptr || samples < 0 || capacity < samples) return -1;
+    if (engine == nullptr || address == nullptr || samples < 0 || capacity < samples ||
+        (samples & 1) != 0) return -1;
     return static_cast<jint>(engine->queuePlayback(address, static_cast<uint32_t>(samples)));
 }
 
